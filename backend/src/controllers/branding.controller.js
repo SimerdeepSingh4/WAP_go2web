@@ -6,7 +6,8 @@ import mongoose from "mongoose";
 import sharp from "sharp";
 import userModel from "../models/user.model.js";
 import { Notification } from "../models/notification.model.js";
-import { extractSubdomain, validateSubdomain } from "../helpers/subdomain.helper.js";
+import { extractSubdomain, resolveBrandingCandidates, validateSubdomain } from "../helpers/subdomain.helper.js";
+import { formatBrandingHost } from "../../../shared/subdomain.js";
 import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.config.js";
 import { broadcastAll, notifyResellerClients, notifyRole, notifyUser } from "../services/socket.service.js";
 
@@ -194,22 +195,20 @@ async function getPlatformBranding() {
  */
 export async function resolveBranding(req, res) {
     try {
-        const querySubdomain = req.query.subdomain;
         const hostHeader = req.query.host || req.headers.host || "";
-        const candidateSubdomain = querySubdomain
-            ? String(querySubdomain).trim().toLowerCase()
-            : extractSubdomain(hostHeader);
+        const candidates = resolveBrandingCandidates(req.query.subdomain, hostHeader);
 
-        if (!candidateSubdomain) {
+        if (!candidates.length) {
             return res.status(200).json({ success: true, branding: await getPlatformBranding() });
         }
 
+        const candidateSubdomain = candidates[0];
         const now = new Date();
         const reseller = await userModel.findOne({
             role: "Reseller",
             status: "active",
             "whiteLabel.enabled": true,
-            "whiteLabel.subdomain": candidateSubdomain,
+            "whiteLabel.subdomain": candidates.length === 1 ? candidates[0] : { $in: candidates },
             $or: [
                 { "whiteLabel.expiresAt": null },
                 { "whiteLabel.expiresAt": { $gt: now } },
@@ -561,7 +560,7 @@ export async function requestResellerSubdomain(req, res) {
         await sendSubdomainNotification(superAdmins, {
             groupKey: `subdomain-request:${user._id}`,
             title: `Subdomain approval request: ${normalized}`,
-            body: `Reseller "${user.username}" requested the subdomain "${normalized}.panel.ddsoftware.in".`,
+            body: `Reseller "${user.username}" requested "${formatBrandingHost(normalized)}".`,
             href: `/admin/resellers?account=${user._id}`,
             subjectUserId: user._id,
             priority: "urgent",
@@ -770,10 +769,10 @@ export async function reviewSubdomainRequest(req, res) {
                 ? `Subdomain "${requested}" approved`
                 : `Subdomain request "${requested}" rejected`,
             body: decision === "approve"
-                ? `Your workspace address https://${requested}.panel.ddsoftware.in is now active.`
+                ? `Your workspace address https://${formatBrandingHost(requested)} is now active.`
                 : reseller.whiteLabel.subdomainRequest.rejectionReason
                     ? `Reason: ${reseller.whiteLabel.subdomainRequest.rejectionReason}`
-                    : `Your request for "${requested}.panel.ddsoftware.in" was not approved. You can submit a new subdomain request in Settings.`,
+                    : `Your request for "${formatBrandingHost(requested)}" was not approved. You can submit a new subdomain request in Settings.`,
             href: "/reseller/settings?tab=branding",
             subjectUserId: reseller._id,
             priority: "normal",

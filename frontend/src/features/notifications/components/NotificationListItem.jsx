@@ -1,10 +1,10 @@
 import { useRef, useState } from "react";
 import { Link } from "react-router";
 import { animate, motion, useMotionValue, useReducedMotion } from "motion/react";
-import { ArrowUpRight, Bell, Check, Info, Loader2, MailOpen, Megaphone, MessageCircle, Undo2, UserRound, Wallet, X } from "lucide-react";
+import { ArrowUpRight, Bell, Check, Globe, Info, Loader2, MailOpen, Megaphone, MessageCircle, Undo2, UserRound, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import { getNotificationSubject } from "../lib/notification.utils.js";
+import { getNotificationSubject, getSubdomainRequestNotification } from "../lib/notification.utils.js";
 
 const categories = {
   campaigns: { icon: Megaphone, label: "Campaigns", tone: "text-blue-600 dark:text-blue-400" },
@@ -12,6 +12,7 @@ const categories = {
   accounts: { icon: UserRound, label: "Accounts", tone: "text-violet-600 dark:text-violet-400" },
   system: { icon: Info, label: "System", tone: "text-amber-600 dark:text-amber-400" },
 };
+const subdomainCategory = { icon: Globe, label: "White-label request", tone: "text-violet-700 dark:text-violet-300" };
 const tint = "color-mix(in oklab, currentColor 12%, transparent)";
 const reel = Array.from({ length: 20 }, (_, index) => index % 10);
 
@@ -56,12 +57,13 @@ export default function NotificationListItem({ item, base, action, isPreview, on
   const [dismissing, setDismissing] = useState(false);
   const x = useMotionValue(0);
   const creditRequest = item.itemType === "transaction" && item.fieldKey === "REQUEST";
-  const important = item.priority === "urgent";
+  const subdomainRequest = user?.role === "Super Admin" ? getSubdomainRequestNotification(item) : null;
+  const important = item.priority === "urgent" && !subdomainRequest;
   const supportRequest = item.itemType === "support";
-  const category = supportRequest ? { icon: MessageCircle, label: "Support", tone: "text-red-600 dark:text-red-400" } : creditRequest ? { icon: Wallet, label: "Credit request", tone: "text-amber-700 dark:text-amber-400" } : categories[item.category] || { icon: Bell, label: "Update", tone: "text-primary" };
+  const category = subdomainRequest ? subdomainCategory : supportRequest ? { icon: MessageCircle, label: "Support", tone: "text-red-600 dark:text-red-400" } : creditRequest ? { icon: Wallet, label: "Credit request", tone: "text-amber-700 dark:text-amber-400" } : categories[item.category] || { icon: Bell, label: "Update", tone: "text-primary" };
   const Icon = category.icon;
   const unread = !item.readAt && !item.archivedAt;
-  const subject = getNotificationSubject(item);
+  const subject = !subdomainRequest && getNotificationSubject(item);
   const showSubject = subject && (user?.role === "Super Admin" || user?.role === "Reseller");
   // Animate details present in the notification without inventing delivery progress.
   const amount = item.category === "credits" ? item.body?.match(/\b([\d,]+(?:\.\d+)?)\s+credits\b/i)?.[1] : null;
@@ -69,7 +71,8 @@ export default function NotificationListItem({ item, base, action, isPreview, on
   const disabled = dismissing || action.isPendingFor(item._id) || isPreview;
   const canSwipe = !disabled && !item.archivedAt;
   const readPending = action.isReadPendingFor(item._id);
-  const href = item.href?.startsWith(base + "/") ? item.href : base + "/notifications";
+  const href = subdomainRequest?.href || (item.href?.startsWith(base + "/") ? item.href : base + "/notifications");
+  const title = subdomainRequest?.host || item.title;
   const open = () => { if (!item.readAt && !disabled) action.mutate({ id: item._id, read: true }); onOpen?.(); };
   const slideTo = (target) => animate(x, target, { type: "tween", ease: "easeOut", duration: reduced ? 0 : 0.2 });
   const archive = async () => {
@@ -116,8 +119,8 @@ export default function NotificationListItem({ item, base, action, isPreview, on
               event.stopPropagation();
             }
           }}
-          aria-label={`${important ? "Important, " : ""}${category.label}: ${item.title}`}
-          className={`group relative rounded-xl border ${important ? "border-red-300 border-l-4 bg-red-50/70 dark:border-red-800 dark:bg-red-950/25" : creditRequest ? "border-amber-300 border-l-4 bg-amber-50/70 dark:border-amber-700 dark:bg-amber-950/25" : "border-border/80 bg-card hover:border-border"} text-foreground shadow-sm transition-colors ${compact ? "px-2.5 py-2" : "px-3 py-2.5 sm:px-4"}`}>
+          aria-label={`${important ? "Important, " : ""}${category.label}: ${title}`}
+          className={`group relative rounded-xl border ${subdomainRequest ? "border-violet-200/80 border-l-4 bg-violet-50/70 dark:border-violet-800 dark:bg-violet-950/30" : important ? "border-red-300 border-l-4 bg-red-50/70 dark:border-red-800 dark:bg-red-950/25" : creditRequest ? "border-amber-300 border-l-4 bg-amber-50/70 dark:border-amber-700 dark:bg-amber-950/25" : "border-border/80 bg-card hover:border-border"} text-foreground shadow-sm transition-colors ${compact ? "px-2.5 py-2" : "px-3 py-2.5 sm:px-4"}`}>
           <div className="flex items-start gap-2">
             <span className={`relative grid size-7 shrink-0 place-items-center rounded-lg ${category.tone}`} style={{ background: tint }}>
               <Icon className="size-4" aria-hidden="true" />
@@ -130,9 +133,11 @@ export default function NotificationListItem({ item, base, action, isPreview, on
                 <time dateTime={item.createdAt} title={new Date(item.createdAt).toLocaleString()} className="tabular-nums">{relativeTime(item.createdAt)}</time>
               </div>
               <Link draggable={false} to={href} onClick={open} onKeyDown={(event) => { if (event.key === "Delete") { event.preventDefault(); archive(); } }} className="mt-0.5 block rounded-sm outline-none after:absolute after:inset-0 after:rounded-xl focus-visible:after:ring-2 focus-visible:after:ring-ring">
-                <p className="break-words pr-3 text-sm font-semibold leading-snug text-foreground">{item.title}</p>
+                <p className={`text-sm font-semibold leading-snug text-foreground ${subdomainRequest?.host ? "wrap-anywhere pr-4 font-mono" : "break-words pr-3"}`}>{title}</p>
               </Link>
-              {item.body && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-snug text-muted-foreground"><NotificationBody text={item.body} /></p>}
+              {subdomainRequest?.host && subdomainRequest.requester ? (
+                <p className="mt-0.5 wrap-anywhere text-xs leading-snug text-muted-foreground">Requested by <strong className="font-medium text-foreground">{subdomainRequest.requester}</strong></p>
+              ) : item.body && <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] leading-snug text-muted-foreground"><NotificationBody text={item.body} /></p>}
               {amount && <CreditAmount amount={amount} reduced={reduced} />}
             </div>
           </div>
@@ -143,7 +148,7 @@ export default function NotificationListItem({ item, base, action, isPreview, on
             </div>}
             <div className="relative z-10 ml-auto flex shrink-0 items-center gap-1">
             <Button type="button" variant={item.readAt ? "outline" : "default"} size="xs" disabled={disabled} aria-busy={readPending} onClick={() => action.mutate({ id: item._id, read: !item.readAt })} className="rounded-full px-2 text-[11px]">{readPending ? <Loader2 className="animate-spin" /> : item.readAt ? <MailOpen /> : <Check />}{item.readAt ? "Mark unread" : "Mark read"}</Button>
-            <Link draggable={false} to={href} onClick={open} className="inline-flex h-6 items-center gap-1 rounded-full border border-border bg-background px-2 text-[11px] font-medium outline-none transition-colors hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring">View<ArrowUpRight className="size-3" /></Link>
+            <Link draggable={false} to={href} onClick={open} className={`inline-flex items-center gap-1 rounded-full border text-[11px] font-medium outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring ${subdomainRequest ? "h-7 border-violet-300 bg-violet-100 px-2.5 text-violet-900 hover:bg-violet-200 dark:border-violet-700 dark:bg-violet-900/50 dark:text-violet-200 dark:hover:bg-violet-900" : "h-6 border-border bg-background px-2 hover:bg-muted"}`}>{subdomainRequest ? "Review request" : "View"}<ArrowUpRight className="size-3" aria-hidden="true" /></Link>
             </div>
           </div>
           {unread && <span aria-label="Unread" className={`pointer-events-none absolute right-10 top-4 size-2 rounded-full transition-opacity group-hover:opacity-0 group-focus-within:opacity-0 sm:right-4 ${category.tone}`} style={{ background: "currentColor" }} />}

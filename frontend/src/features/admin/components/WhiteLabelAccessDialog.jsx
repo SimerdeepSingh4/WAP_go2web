@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { Field, FilterSelect, FormError } from "@/features/dashboard/components/shared";
 import { dateTime } from "@/lib/format";
+import { formatBrandingHost } from "../../../../../shared/subdomain.js";
 import "@/features/accounts/components/account-access-menu.css";
 
 const titles = { enable: "Enable white-label access", renew: "Renew white-label access", expiry: "Manage white-label expiry", disable: "Disable white-label access" };
@@ -76,9 +77,9 @@ export default function WhiteLabelAccessDialog({ open, onClose, account, onSucce
             <div className="access-expiry-preview" aria-live="polite"><span>{duration === "keep" ? "Current expiry" : "New expiry"}</span><strong>{preview ? preview.expiresAt ? dateTime(preview.expiresAt) : "No expiry" : "Choose a duration"}</strong></div>
             <p className="access-action-note">Custom branding stays available until access expires or is disabled.</p>
           </>}
-          {current.subdomain && <div className="access-subdomain"><span>Configured subdomain</span><strong>{current.subdomain}.panel.ddsoftware.in</strong></div>}
+          {current.subdomain && <div className="access-subdomain"><span>Configured subdomain</span><strong>{formatBrandingHost(current.subdomain)}</strong></div>}
           {current.subdomainRequest?.status === "pending" && current.subdomainRequest?.requestedSubdomain && (
-            <div className="access-subdomain"><span>Requested subdomain (pending approval)</span><strong>{current.subdomainRequest.requestedSubdomain}.panel.ddsoftware.in</strong></div>
+            <div className="access-subdomain"><span>Requested subdomain (pending approval)</span><strong>{formatBrandingHost(current.subdomainRequest.requestedSubdomain)}</strong></div>
           )}
           <FormError message={error || mutation.error?.message} />
         </div>

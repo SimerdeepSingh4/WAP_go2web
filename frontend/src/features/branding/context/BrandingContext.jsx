@@ -41,8 +41,9 @@ export function BrandingProvider({ children }) {
     }, []);
 
     const subdomain = detectSubdomain();
+    const currentHost = typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
     const { data: subdomainBranding = null, isPending, refetch } = useQuery({
-        queryKey: ["subdomain-branding", subdomain],
+        queryKey: ["subdomain-branding", subdomain, currentHost],
         queryFn: async () => {
             try {
                 return await resolveBranding({ subdomain, host: window.location.hostname }) || null;

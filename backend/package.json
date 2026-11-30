@@ -32,6 +32,7 @@
   "main": "index.js",
   "scripts": {
     "dev": "npx nodemon server.js",
+    "superadmin:create": "node scripts/create-super-admin.js",
     "notifications:setup": "node scripts/setup-notifications.js",
     "credits:migration:dry-run": "node scripts/credit-migration-dry-run.js",
     "credits:audit": "node scripts/audit-credit-ledger.js",

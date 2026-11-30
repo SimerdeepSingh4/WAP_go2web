@@ -85,12 +85,20 @@ test("removeResellerLogo enforces active white-label access and removes the logo
     assert.equal(saved, true);
 });
 
-test("main platform host panel.ddsoftware.in is reserved and reseller subdomains resolve cleanly", async () => {
-    const { extractSubdomain, validateSubdomain } = await import("../helpers/subdomain.helper.js");
+test("main platform host panel.ddsoftware.in is reserved and reseller subdomains or custom domains resolve cleanly", async () => {
+    const { extractSubdomain, resolveBrandingCandidates, validateSubdomain } = await import("../helpers/subdomain.helper.js");
     assert.equal(validateSubdomain("panel").valid, false);
+    assert.equal(validateSubdomain("panel.ddsoftware.in").valid, false);
+    assert.equal(validateSubdomain("portal.mybrand.com").valid, true);
+    assert.equal(validateSubdomain("portal.mybrand.com").normalized, "portal.mybrand.com");
+    assert.equal(validateSubdomain("https://CRM.MyBrand.IN/").normalized, "crm.mybrand.in");
+    assert.equal(validateSubdomain("bad..domain.com").valid, false);
+    assert.equal(validateSubdomain(".leading.com").valid, false);
     assert.equal(extractSubdomain("panel.ddsoftware.in"), null);
     assert.equal(extractSubdomain("acme.panel.ddsoftware.in"), "acme");
     assert.equal(extractSubdomain("acme.ddsoftware.in"), "acme");
+    assert.deepEqual(resolveBrandingCandidates("crm", "crm.mybrand.com"), ["crm", "crm.mybrand.com"]);
+    assert.deepEqual(resolveBrandingCandidates("", "panel.ddsoftware.in"), []);
 });
 
 test("reseller subdomain requests require approval before going live and Super Admin can approve or reject", async (t) => {
@@ -204,6 +212,30 @@ test("reseller subdomain requests require approval before going live and Super A
         assert.equal(cancelRes.statusCode, 200);
         assert.equal(cancelRes.body.branding.subdomainRequest.status, "none");
         assert.equal(cancelRes.body.branding.subdomainRequest.requestedSubdomain, "");
+
+        // Reseller B requests a dotted subdomain/domain and Super Admin approves it
+        const dottedReq = mockRes();
+        await requestResellerSubdomain({ user: { _id: resellerB._id }, body: { subdomain: "portal.beta-agency.com" } }, dottedReq);
+        assert.equal(dottedReq.statusCode, 200, JSON.stringify(dottedReq.body));
+        assert.equal(dottedReq.body.branding.subdomainRequest.requestedSubdomain, "portal.beta-agency.com");
+
+        const approveDotted = mockRes();
+        await reviewSubdomainRequest(
+            {
+                params: { resellerId: String(resellerB._id) },
+                body: { decision: "approve" },
+                user: { _id: admin._id, role: "Super Admin", username: admin.username },
+            },
+            approveDotted
+        );
+        assert.equal(approveDotted.statusCode, 200);
+        assert.equal(approveDotted.body.reseller.whiteLabel.subdomain, "portal.beta-agency.com");
+
+        const resolvedDotted = mockRes();
+        await resolveBranding({ query: { subdomain: "portal", host: "portal.beta-agency.com" }, headers: {} }, resolvedDotted);
+        assert.equal(resolvedDotted.statusCode, 200);
+        assert.equal(resolvedDotted.body.branding.isWhiteLabeled, true);
+        assert.equal(resolvedDotted.body.branding.subdomain, "portal.beta-agency.com");
     } finally {
         await mongoose.disconnect();
         await mongo.stop();

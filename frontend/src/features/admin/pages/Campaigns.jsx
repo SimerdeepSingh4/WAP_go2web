@@ -77,6 +77,43 @@ function MessageTypeBadge({ type }) {
   );
 }
 
+function CampaignReportBadge({ campaign }) {
+  if (published(campaign)) {
+    const isFailure = campaign.status === "failed";
+    return (
+      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-medium text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300">
+        <CheckCircle2 className="size-3 shrink-0" aria-hidden="true" />
+        <span className={isFailure ? undefined : "admin-campaign-published-label"}>
+          {isFailure ? "Failure report" : `Published (${number(campaign.campaignSummary?.delivered ?? 0)})`}
+        </span>
+      </span>
+    );
+  }
+  const reportPath = `/admin/campaigns/${campaign._id}/report`;
+  if (hasReportDraft(campaign)) {
+    return (
+      <Link
+        to={reportPath}
+        aria-label={`Draft saved. Review and publish the report for ${campaign.campaignTitle}`}
+        className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800 underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-300"
+      >
+        <Pencil className="size-3 shrink-0" aria-hidden="true" />
+        <span>Draft saved</span>
+      </Link>
+    );
+  }
+  return (
+    <Link
+      to={`${reportPath}/create`}
+      aria-label={`Awaiting report. Create a report for ${campaign.campaignTitle}`}
+      className="inline-flex items-center gap-1 rounded-full border border-border/50 bg-muted/60 px-2 py-0.5 text-xs text-muted-foreground underline-offset-2 hover:underline focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <Clock className="size-3 shrink-0" aria-hidden="true" />
+      <span>Awaiting report</span>
+    </Link>
+  );
+}
+
 function formatSubmitted(value) {
   if (!value || Number.isNaN(new Date(value).getTime())) return "—";
   const str = dateTime(value);
@@ -279,8 +316,9 @@ export default function Campaigns({ reports = false }) {
           >
             {c.campaignTitle}
           </Link>
-          <div className="flex items-center gap-1.5">
-            <MessageTypeBadge type={c.messageType} />
+          <div className="admin-campaign-title-meta flex flex-wrap items-center gap-x-1.5">
+            <div className="admin-campaign-compact-detail"><CampaignReference campaign={c} compact /></div>
+            <div className="admin-campaign-message-type"><MessageTypeBadge type={c.messageType} /></div>
           </div>
         </div>
       ),
@@ -329,7 +367,7 @@ export default function Campaigns({ reports = false }) {
       sort: (c) => c.totalRecipients,
       render: (c) => (
         <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-muted/70 text-foreground border border-border/60 tabular-nums">
-          <Users className="size-3 text-muted-foreground" />
+          <Users className="size-3 shrink-0 text-muted-foreground" />
           {number(c.totalRecipients)}
         </span>
       ),
@@ -339,7 +377,7 @@ export default function Campaigns({ reports = false }) {
       label: "Status",
       className: "w-32 whitespace-nowrap",
       render: (c) => (
-        <div className="flex items-center gap-1.5">
+        <div className="admin-campaign-status flex items-center gap-1.5">
           {reports ? (
             <StatusBadge status={c.status} />
           ) : (
@@ -350,6 +388,7 @@ export default function Campaigns({ reports = false }) {
               onSelect={(nextStatus) => handleStatusChange(c, nextStatus)}
             />
           )}
+          <div className="admin-campaign-compact-detail"><CampaignReportBadge campaign={c} /></div>
         </div>
       ),
     },
@@ -357,23 +396,7 @@ export default function Campaigns({ reports = false }) {
       key: "report",
       label: "Report",
       className: "w-36 whitespace-nowrap",
-      render: (c) =>
-        published(c) ? (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
-            <CheckCircle2 className="size-3" />
-            {c.status === "failed" ? "Failure report" : `Published (${number(c.campaignSummary?.delivered ?? 0)})`}
-          </span>
-        ) : hasReportDraft(c) ? (
-          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
-            <Pencil className="size-3" />
-            Draft saved
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-full border border-border/50">
-            <Clock className="size-3" />
-            Awaiting report
-          </span>
-        ),
+      render: (c) => <CampaignReportBadge campaign={c} />,
     },
     ...(!reports
       ? [
@@ -628,8 +651,8 @@ export default function Campaigns({ reports = false }) {
           rows={rows}
           columns={columns}
           compact={true}
-          className="campaign-list-table"
-          mobile={{ featured: ["status", "audience", "report"] }}
+          className="campaign-list-table admin-campaign-table"
+          mobile={{ featured: ["status", "report", "audience"] }}
         />
       </QueryState>
 

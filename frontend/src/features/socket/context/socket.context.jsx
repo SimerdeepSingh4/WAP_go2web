@@ -3,17 +3,21 @@ import { io } from "socket.io-client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthContext } from "@/features/auth/context/auth.context.jsx";
 import { toast } from "@/components/ui/toast";
+import { useNotificationAction } from "@/features/notifications/hooks/useNotifications";
+import { getSubdomainRequestNotification } from "@/features/notifications/lib/notification.utils.js";
 import { syncPushAccount, clearPushOwner } from "@/features/notifications/services/push";
 import { clearCurrentSessionToken, getSessionRequestScope, isSessionRequestCurrent, isSessionControlInProgress } from "@/api/sessionToken";
 import { accountRestriction } from "../../../../../shared/accountAccess.js";
 import { SocketContext } from "./socket-context";
 
-export const SocketProvider = ({ children }) => {
+export const SocketProvider = ({ children, navigate }) => {
     const { user } = useAuthContext();
     const accountId = user?.id || user?._id;
     const preview = Boolean(user?.isPreview);
     const delegated = preview || Boolean(user?.isImpersonation);
+    const isAdmin = user?.role === "Super Admin" && !delegated;
     const queryClient = useQueryClient();
+    const { mutate: markNotificationRead } = useNotificationAction();
     const [connectedSocket, setConnectedSocket] = useState(null);
     const restriction = accountRestriction(user);
     const notificationRestriction = useRef(restriction);
@@ -77,7 +81,22 @@ export const SocketProvider = ({ children }) => {
             if (notificationRestriction.current) return;
             const toastId = data.toastId || `notification-${data.id}`;
             if (document.visibilityState === "visible") {
-                toast.add({ id: toastId, title: data.title, type: "info" });
+                const request = isAdmin ? getSubdomainRequestNotification(data) : null;
+                toast.add(request ? {
+                    id: toastId,
+                    title: "New white-label request",
+                    description: request.host && request.requester ? `${request.requester} requested ${request.host}.` : data.body,
+                    type: "info",
+                    actionProps: {
+                        children: "Review request",
+                        onClick: () => {
+                            toast.close(toastId);
+                            if (!isSessionRequestCurrent(scope)) return;
+                            if (data.id) markNotificationRead({ id: data.id, read: true });
+                            void navigate(request.href);
+                        },
+                    },
+                } : { id: toastId, title: data.title, type: "info" });
             }
 
             // Update inbox in-place by notification ID and keep unread badge accurate
@@ -202,7 +221,7 @@ export const SocketProvider = ({ children }) => {
             window.removeEventListener("storage", storage);
             navigator.serviceWorker?.removeEventListener("message", pushed);
         };
-    }, [accountId, user?.sessionId, preview, delegated, queryClient]);
+    }, [accountId, user?.sessionId, preview, delegated, isAdmin, markNotificationRead, navigate, queryClient]);
 
     return <SocketContext.Provider value={{ socket: connectedSocket }}>{children}</SocketContext.Provider>;
 };

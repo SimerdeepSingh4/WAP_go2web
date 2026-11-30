@@ -10,8 +10,9 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import { FormError } from "@/features/dashboard/components/shared";
 import { dateTime } from "@/lib/format";
+import { cleanSubdomainInput, formatBrandingHost } from "../../../../../shared/subdomain.js";
 
-const SUBDOMAIN_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/;
+const DOMAIN_HOST_PATTERN = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 
 export default function ResellerSubdomainRequestSection({
   branding,
@@ -67,14 +68,14 @@ export default function ResellerSubdomainRequestSection({
   });
 
   function handleSubmitRequest() {
-    const clean = String(wantedSubdomain || "").trim().toLowerCase();
+    const clean = cleanSubdomainInput(wantedSubdomain);
     setSubdomainError("");
     if (!clean) {
       setSubdomainError("Enter the subdomain name you want to request.");
       return;
     }
-    if (!SUBDOMAIN_PATTERN.test(clean)) {
-      setSubdomainError("Use 3–30 lowercase letters, numbers, or hyphens (cannot start or end with a hyphen).");
+    if (clean.length < 3 || clean.length > 120 || !DOMAIN_HOST_PATTERN.test(clean)) {
+      setSubdomainError("Use 3–120 lowercase letters, numbers, hyphens, or dots (cannot start or end with a dot or hyphen).");
       return;
     }
     if (activeSubdomain && clean === activeSubdomain) {
@@ -87,7 +88,7 @@ export default function ResellerSubdomainRequestSection({
   async function copyActiveUrl() {
     if (!activeSubdomain) return;
     try {
-      await navigator.clipboard?.writeText(`https://${activeSubdomain}.${platformDomain}`);
+      await navigator.clipboard?.writeText(`https://${formatBrandingHost(activeSubdomain, platformDomain)}`);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1800);
       toast.add({ title: "Workspace URL copied", type: "success" });
@@ -137,7 +138,7 @@ export default function ResellerSubdomainRequestSection({
               </div>
             </div>
             <p className="branding-subdomain-url font-mono">
-              https://{activeSubdomain}.{platformDomain}
+              https://{formatBrandingHost(activeSubdomain, platformDomain)}
             </p>
           </div>
         )}
@@ -161,7 +162,7 @@ export default function ResellerSubdomainRequestSection({
               </Button>
             </div>
             <p className="branding-subdomain-url font-mono">
-              https://{request.requestedSubdomain}.{platformDomain}
+              https://{formatBrandingHost(request.requestedSubdomain, platformDomain)}
             </p>
             <p className="branding-help">
               Submitted {request.requestedAt ? dateTime(request.requestedAt) : "just now"} · Your Super Admin has been notified and will approve or review this subdomain request.
@@ -178,7 +179,7 @@ export default function ResellerSubdomainRequestSection({
               </span>
             </div>
             <p className="branding-help">
-              Requested subdomain <span className="font-mono text-foreground">{request.requestedSubdomain}.{platformDomain}</span> was rejected
+              Requested address <span className="font-mono text-foreground">{formatBrandingHost(request.requestedSubdomain, platformDomain)}</span> was rejected
               {request.reviewedAt ? ` on ${dateTime(request.reviewedAt)}` : ""}.
               {request.rejectionReason ? ` Reason: ${request.rejectionReason}` : " Try requesting a different name below."}
             </p>
@@ -194,12 +195,12 @@ export default function ResellerSubdomainRequestSection({
               <span>https://</span>
               <Input
                 id="reseller-subdomain"
-                placeholder="yourbrand"
+                placeholder="yourbrand.com"
                 value={wantedSubdomain}
                 disabled={busy}
                 onChange={(e) => {
                   setSubdomainError("");
-                  onWantedSubdomainChange?.(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ""));
+                  onWantedSubdomainChange?.(cleanSubdomainInput(e.target.value));
                 }}
                 onKeyDown={(e) => {
                   if (e.key === "Enter") {
@@ -207,15 +208,14 @@ export default function ResellerSubdomainRequestSection({
                     handleSubmitRequest();
                   }
                 }}
-                maxLength={30}
+                maxLength={120}
                 className="font-mono text-sm focus-visible:ring-0 focus-visible:outline-none"
                 aria-describedby="branding-address-help"
                 aria-invalid={Boolean(subdomainError) || undefined}
               />
-              <span>.{platformDomain}</span>
             </div>
             <p id="branding-address-help" className="branding-help">
-              Use 3–30 lowercase letters, numbers or hyphens. Your request will go to Super Admin for approval.
+              Your request will go to Super Admin for review and approval.
             </p>
             <FormError message={subdomainError} />
             <div className="branding-subdomain-submit">

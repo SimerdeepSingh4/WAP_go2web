@@ -9,6 +9,7 @@ import {
 } from "@/features/branding/services/branding.api.js";
 import { useBranding } from "@/features/branding/context/branding-context";
 import { BRAND_COLOR_FIELDS, BRAND_COLOR_PATTERN, brandColors } from "../../../../../shared/brandingColors.js";
+import { PLATFORM_DOMAIN, formatBrandingHost } from "../../../../../shared/subdomain.js";
 import { applyBrandColors, contrastRatio, mixHex, pickerColor } from "@/features/branding/lib/themeHelper";
 import { useTheme } from "@/features/branding/context/theme-context";
 import OverviewMetricCards, { OverviewMetricCard } from "@/features/dashboard/components/OverviewMetricCards";
@@ -418,11 +419,11 @@ export default function ResellerBrandingSettings() {
     setForm(previous => ({ ...previous, colors: { ...previous.colors, [key]: value } }));
   }
 
-  const platformDomain = "panel.ddsoftware.in";
+  const platformDomain = PLATFORM_DOMAIN;
   const pendingSubdomain = branding.subdomainRequest?.status === "pending" ? branding.subdomainRequest?.requestedSubdomain : "";
   const previewAddress = isSuperAdmin
     ? platformDomain
-    : `${pendingSubdomain || wantedSubdomain.trim() || branding.subdomain || "yourbrand"}.${platformDomain}`;
+    : formatBrandingHost(pendingSubdomain || wantedSubdomain.trim() || branding.subdomain || "yourbrand", platformDomain);
   const logoBusy = uploadingLogo || logoMutation.isPending || removeLogoMutation.isPending;
 
   return (

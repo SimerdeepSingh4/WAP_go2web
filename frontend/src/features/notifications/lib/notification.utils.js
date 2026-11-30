@@ -1,3 +1,17 @@
+import { formatBrandingHost } from "../../../../../shared/subdomain.js";
+
+export function getSubdomainRequestNotification(item) {
+  const match = /^subdomain-request:([\w-]+)$/.exec(item.groupKey || "");
+  if (!match) return null;
+
+  const requested = /^Subdomain approval request:\s*(\S+)\s*$/i.exec(item.title || "")?.[1];
+  return {
+    href: `/admin/resellers?subdomainRequest=${encodeURIComponent(match[1])}`,
+    host: requested ? formatBrandingHost(requested) : "",
+    requester: getNotificationSubject(item)?.username,
+  };
+}
+
 /**
  * Utility to extract and format subject user information for notifications.
  */

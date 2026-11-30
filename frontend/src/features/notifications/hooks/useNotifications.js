@@ -1,5 +1,6 @@
 import { useMutation, useMutationState, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import { useAuthContext } from "@/features/auth/context/auth.context.jsx";
 import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
 import { accountRestriction } from "../../../../../shared/accountAccess.js";
@@ -22,7 +23,7 @@ export function useNotificationPreferences() {
 
 export function useNotificationAction() {
   const client = useQueryClient();
-  const { user } = useAuth();
+  const { user } = useAuthContext();
   const mutationKey = ["notification-action", user?.id || user?._id];
   const pendingActions = useMutationState({
     filters: { mutationKey, status: "pending" },

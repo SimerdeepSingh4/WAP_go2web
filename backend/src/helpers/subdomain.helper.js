@@ -1,3 +1,5 @@
+import { PLATFORM_DOMAIN, normalizeSubdomainValue } from "../../../shared/subdomain.js";
+
 export const RESERVED_SUBDOMAINS = new Set([
     "admin",
     "superadmin",
@@ -33,35 +35,37 @@ export const RESERVED_SUBDOMAINS = new Set([
     "assets",
     "static",
     "media",
+    PLATFORM_DOMAIN,
+    `www.${PLATFORM_DOMAIN}`,
 ]);
 
-const SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/;
+const SUBDOMAIN_REGEX = /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*$/;
 
 /**
- * Validates a proposed subdomain.
+ * Validates a proposed subdomain or custom workspace domain.
  * @param {string} rawSubdomain
  * @returns {{ valid: boolean, error?: string, normalized?: string }}
  */
 export function validateSubdomain(rawSubdomain) {
     if (!rawSubdomain || typeof rawSubdomain !== "string") {
-        return { valid: false, error: "Subdomain is required." };
+        return { valid: false, error: "Subdomain or domain is required." };
     }
 
-    const normalized = rawSubdomain.trim().toLowerCase();
+    const normalized = normalizeSubdomainValue(rawSubdomain);
 
-    if (normalized.length < 3 || normalized.length > 30) {
-        return { valid: false, error: "Subdomain must be between 3 and 30 characters long." };
+    if (normalized.length < 3 || normalized.length > 120) {
+        return { valid: false, error: "Address must be between 3 and 120 characters long." };
     }
 
     if (!SUBDOMAIN_REGEX.test(normalized)) {
         return {
             valid: false,
-            error: "Subdomain can only contain lowercase letters, numbers, and hyphens, and cannot start or end with a hyphen.",
+            error: "Use lowercase letters, numbers, hyphens, and dots only (cannot start or end with a dot or hyphen).",
         };
     }
 
     if (RESERVED_SUBDOMAINS.has(normalized)) {
-        return { valid: false, error: `The subdomain "${normalized}" is reserved and cannot be used.` };
+        return { valid: false, error: `The address "${normalized}" is reserved and cannot be used.` };
     }
 
     return { valid: true, normalized };
@@ -103,5 +107,28 @@ export function extractSubdomain(host) {
     }
 
     return null;
+}
+
+export function resolveBrandingCandidates(querySubdomain, host) {
+    const cleanQuery = querySubdomain ? normalizeSubdomainValue(querySubdomain) : "";
+    const cleanHost = String(host || "").split(":")[0].trim().toLowerCase();
+    const extracted = extractSubdomain(cleanHost);
+    const candidates = [];
+    const push = (value) => {
+        if (!value || /^\d{1,3}(?:\.\d{1,3}){3}$/.test(value) || value === "localhost" || candidates.includes(value)) {
+            return;
+        }
+        candidates.push(value);
+    };
+
+    if (cleanQuery) push(cleanQuery);
+    if (cleanHost && cleanHost.includes(".")) {
+        const firstLabel = cleanHost.split(".")[0];
+        if (!RESERVED_SUBDOMAINS.has(cleanHost) && firstLabel !== "localhost") {
+            push(cleanHost);
+        }
+    }
+    if (extracted) push(extracted);
+    return candidates;
 }
 

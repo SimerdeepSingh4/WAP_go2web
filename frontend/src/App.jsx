@@ -24,7 +24,7 @@ const App = () => {
         <AuthProvider>
           <BrandingProvider>
             <Toaster>
-              <SocketProvider>
+              <SocketProvider navigate={router.navigate}>
                 <Suspense fallback={<div className="min-h-screen bg-background" />}>
                   <SessionRouter />
                 </Suspense>

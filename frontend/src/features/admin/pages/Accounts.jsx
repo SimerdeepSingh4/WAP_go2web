@@ -1,6 +1,7 @@
 import BuyerPurchaseRatesDialog from "@/features/credits/components/PurchaseRateEditor";
 import CategoryWalletBalances from "@/features/credits/components/CategoryWalletBalances";
 import { creditCategoryField, creditCategoryNames } from "@/features/credits/lib/creditTransactionDisplay";
+import { formatBrandingHost } from "../../../../../shared/subdomain.js";
 import { useRef, useState } from "react";
 import { AnimatedCollapse } from "@/components/ui/animated-collapse";
 import { Link, useSearchParams } from "react-router";
@@ -43,7 +44,7 @@ import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricC
 import RowActionsMenu from "@/features/dashboard/components/RowActionsMenu";
 import { PageHeading, QueryState, SearchBox, FilterSelect, DataTable, ClearFiltersButton } from "../../dashboard/components/shared";
 import ActionForm from "../components/ActionForm";
-import SubdomainRequestsPanel, { ResellerSubdomainReviewBox } from "../components/SubdomainRequestsPanel";
+import SubdomainRequestsPanel, { SubdomainRequestDialog } from "../components/SubdomainRequestsPanel";
 import WhiteLabelAccessDialog from "../components/WhiteLabelAccessDialog";
 import WhiteLabelAccessMenu from "../components/WhiteLabelAccessMenu";
 import { AccountMediaLimitsDialog } from "../components/MediaUploadLimits";
@@ -71,7 +72,7 @@ import "@/features/accounts/components/account-list.css";
 import { resolveUserImageUrl } from "@/features/accounts/lib/profileImage";
 import "./admin-accounts.css";
 
-function AccountDetail({ account, onClose, onAction }) {
+function AccountDetail({ account, onClose, onAction, onReviewSubdomain }) {
   const uploadLimits = useMediaUploadLimits();
   const [showAudit, setShowAudit] = useState(false);
   const [downloadingDp, setDownloadingDp] = useState(false);
@@ -323,14 +324,18 @@ function AccountDetail({ account, onClose, onAction }) {
                   <dt>White-label access</dt>
                   <dd className="space-y-2">
                     {account.whiteLabel?.enabled ? (
-                      <Badge variant="outline" className="gap-1 text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5">
-                        <Sparkles className="size-3 text-emerald-600" />
-                        {account.whiteLabel?.subdomain ? `${account.whiteLabel.subdomain}.panel.ddsoftware.in` : "Active"}
+                      <Badge variant="outline" className="h-auto max-w-full gap-1 whitespace-normal border-emerald-500/30 bg-emerald-500/5 text-xs text-emerald-600 dark:text-emerald-400">
+                        <Sparkles className="size-3 shrink-0 text-emerald-600" aria-hidden="true" />
+                        <span className="wrap-anywhere">{account.whiteLabel?.subdomain ? formatBrandingHost(account.whiteLabel.subdomain) : "Active"}</span>
                       </Badge>
                     ) : (
                       <span className="text-muted-foreground">Disabled</span>
                     )}
-                    <ResellerSubdomainReviewBox account={account} />
+                    {account.whiteLabel?.subdomainRequest?.status === "pending" && account.whiteLabel.subdomainRequest.requestedSubdomain && (
+                      <Button type="button" variant="outline" size="sm" className="h-auto min-h-8 max-w-full whitespace-normal" onClick={() => onReviewSubdomain(account)}>
+                        Review subdomain request
+                      </Button>
+                    )}
                   </dd>
                 </div>
               )}
@@ -464,10 +469,27 @@ export default function Accounts({ role }) {
   const [modal, setModal] = useState(null);
   const [localDetail, setDetail] = useState(null);
   const selectedAccount = params.get("account");
-  const detail = selectedAccount ? (query.data?.users || []).find((account) => String(account._id || account.id) === selectedAccount && account.role === role) : localDetail;
+  const selectedSubdomainRequest = role === "Reseller" ? params.get("subdomainRequest") : null;
+  const detail = selectedSubdomainRequest ? null : selectedAccount ? (query.data?.users || []).find((account) => String(account._id || account.id) === selectedAccount && account.role === role) : localDetail;
   function closeDetail() {
     setDetail(null);
     setParams((previous) => { const next = new URLSearchParams(previous); next.delete("account"); return next; }, { replace: true });
+  }
+  function openSubdomainReview(account) {
+    setDetail(null);
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.delete("account");
+      next.set("subdomainRequest", account._id || account.id);
+      return next;
+    });
+  }
+  function closeSubdomainReview() {
+    setParams((previous) => {
+      const next = new URLSearchParams(previous);
+      if (next.get("subdomainRequest") === selectedSubdomainRequest) next.delete("subdomainRequest");
+      return next;
+    }, { replace: true });
   }
   const removeAccount = useAdminMutation("deleteAccount", "Account removed", () => setModal(null));
   const statusUpdate = useAdminMutation("accountAccess", "Account status updated", () => setModal(null));
@@ -516,6 +538,7 @@ export default function Accounts({ role }) {
   const accounts = query.data?.users || [];
   const resellers = accounts.filter((a) => a.role === "Reseller" && a.status === "active");
   const roleAccounts = accounts.filter((a) => a.role === role);
+  const subdomainAccount = selectedSubdomainRequest && roleAccounts.find((account) => String(account._id || account.id) === selectedSubdomainRequest);
   const activeCount = roleAccounts.filter((a) => a.status === "active" && !a.isExpired).length;
   const blockedCount = roleAccounts.filter((a) => a.status === "blocked").length;
   const expiredCount = roleAccounts.filter((a) => a.isExpired).length;
@@ -648,17 +671,20 @@ export default function Accounts({ role }) {
           key: "whiteLabel",
           label: "White-Label",
           render: (a) => (
-            <div className="space-y-1">
+            <div className="flex flex-wrap items-center gap-1.5">
               <WhiteLabelAccessMenu account={a} onSelect={intent => setModal({ type: "whiteLabel", account: a, intent })} />
               {a.whiteLabel?.subdomainRequest?.status === "pending" && a.whiteLabel?.subdomainRequest?.requestedSubdomain && (
-                <button
+                <Button
                   type="button"
-                  onClick={() => setDetail(a)}
-                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                  variant="outline"
+                  size="xs"
+                  className="portal-status account-state-pill"
+                  data-tone="warning"
+                  onClick={() => openSubdomainReview(a)}
                 >
-                  <Clock3 className="size-2.5 shrink-0" aria-hidden="true" />
-                  <span>Pending: {a.whiteLabel.subdomainRequest.requestedSubdomain}</span>
-                </button>
+                  <Clock3 aria-hidden="true" />
+                  Review subdomain
+                </Button>
               )}
             </div>
           ),
@@ -740,15 +766,13 @@ export default function Accounts({ role }) {
         </p>
       )}
 
+      {role === "Reseller" && <SubdomainRequestsPanel resellers={roleAccounts} onReview={openSubdomainReview} />}
+
       <OverviewMetricCards
         className="account-overview overview-metrics-compact"
         label={`${role} account overview`}
         items={accountMetrics}
       />
-
-      {role === "Reseller" && (
-        <SubdomainRequestsPanel resellers={roleAccounts} onOpenAccount={setDetail} />
-      )}
 
       <section className="account-directory" aria-label="Account directory">
         <div className="account-directory-toolbar">
@@ -795,7 +819,14 @@ export default function Accounts({ role }) {
         </QueryState>
       </section>
 
-      {detail && <AccountDetail account={detail} onClose={closeDetail} onAction={(type, account, nextStatus) => type === "status" ? selectStatus(account, nextStatus) : setModal({ type, account })} />}
+      {detail && <AccountDetail account={detail} onClose={closeDetail} onReviewSubdomain={openSubdomainReview} onAction={(type, account, nextStatus) => type === "status" ? selectStatus(account, nextStatus) : setModal({ type, account })} />}
+      {selectedSubdomainRequest && query.data && (
+        <SubdomainRequestDialog
+          key={`${selectedSubdomainRequest}:${subdomainAccount?.whiteLabel?.subdomainRequest?.requestedAt || ""}`}
+          account={subdomainAccount}
+          onClose={closeSubdomainReview}
+        />
+      )}
       {modal?.type === "status" && <AccountStatusDialog change={modal} mutation={statusUpdate} onClose={() => setModal(null)} />}
 
       {modal?.type === "deleteAccount" && (

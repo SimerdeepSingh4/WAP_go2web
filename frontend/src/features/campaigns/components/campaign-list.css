@@ -134,3 +134,60 @@
   }
   .campaign-list-table td[data-column="report"] svg { flex-shrink: 0; }
 }
+
+.admin-campaign-compact-detail { display: none; }
+
+.admin-campaign-table .responsive-table-desktop table { table-layout: fixed; }
+.admin-campaign-table .responsive-table-desktop th[data-column="campaignId"] { width: 7.5rem; }
+.admin-campaign-table .responsive-table-desktop th[data-column="title"] { width: auto; }
+.admin-campaign-table .responsive-table-desktop th[data-column="owner"] { width: 17%; }
+.admin-campaign-table .responsive-table-desktop th[data-column="audience"] { width: 8rem; }
+.admin-campaign-table .responsive-table-desktop th[data-column="status"] { width: 8.5rem; }
+.admin-campaign-table .responsive-table-desktop th[data-column="report"] { width: 12rem; }
+.admin-campaign-table .responsive-table-desktop th:is([data-column="created"], [data-column="delivered"]) { width: 7.5rem; }
+.admin-campaign-table .responsive-table-desktop th[data-column="actions"] { width: 3.5rem; }
+.admin-campaign-table .responsive-table-desktop .campaign-account-cell { width: 100%; }
+.admin-campaign-table .responsive-table-desktop td[data-column="report"] > :is(span, a) { max-width: 100%; white-space: normal; }
+
+@container (max-width: 70rem) {
+  .portal-main .admin-campaign-table .responsive-table-desktop :is(th, td) {
+    width: auto;
+    padding: 5px 6px;
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  .admin-campaign-table .responsive-table-desktop :is([data-column="campaignId"], [data-column="report"]) { display: none; }
+  .portal-main .admin-campaign-table .responsive-table-desktop th[data-column="title"] { width: clamp(7rem, 18cqi, 10rem); }
+  .portal-main .admin-campaign-table .responsive-table-desktop th[data-column="audience"] { width: 6rem; }
+  .portal-main .admin-campaign-table .responsive-table-desktop th[data-column="status"] { width: 14rem; }
+  .portal-main .admin-campaign-table .responsive-table-desktop th:is([data-column="created"], [data-column="delivered"]) { width: 5.5rem; }
+  .portal-main .admin-campaign-table .responsive-table-desktop th[data-column="actions"] { width: 2.25rem; }
+
+  .admin-campaign-table .responsive-table-desktop .admin-campaign-compact-detail { display: block; max-width: 100%; }
+  .admin-campaign-table .admin-campaign-message-type,
+  .admin-campaign-table :is(.admin-campaign-compact-detail, .mobile-record-stat):has(.admin-campaign-published-label) { display: none; }
+  .admin-campaign-table .responsive-table-desktop .campaign-title-copy { width: 100%; gap: 2px; }
+  .portal-main .admin-campaign-table .admin-campaign-title-meta button { width: 20px; height: 22px; min-height: 22px; }
+  .admin-campaign-table .responsive-table-desktop .campaign-account-cell { gap: 8px; }
+  .admin-campaign-table .responsive-table-desktop .campaign-account-name > :last-child { white-space: normal; }
+  .admin-campaign-table .responsive-table-desktop .admin-campaign-status { gap: 4px; }
+  .admin-campaign-table .mobile-record-highlights { column-gap: 8px; }
+  .portal-main .admin-campaign-table .admin-campaign-status button,
+  .portal-main .admin-campaign-table td[data-column="audience"] > span,
+  .portal-main .admin-campaign-table .mobile-record-stat-val > :is(span, a),
+  .portal-main .admin-campaign-table .admin-campaign-status .admin-campaign-compact-detail > :is(span, a) {
+    max-width: 100%;
+    padding-inline: 6px;
+    gap: 4px;
+    font-size: 11px;
+  }
+  .admin-campaign-table .admin-campaign-status .admin-campaign-compact-detail > :is(span, a) { white-space: normal; }
+  .portal-main .admin-campaign-table td[data-column="actions"] button { width: 24px; height: 32px; min-height: 32px; }
+}
+
+@container (max-width: 22rem) {
+  .admin-campaign-table .mobile-record-highlights {
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+  }
+}

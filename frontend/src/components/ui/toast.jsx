@@ -103,7 +103,7 @@ function ToastDescription({
   return (
     <ToastPrimitive.Description
       data-slot="toast-description"
-      className={cn("text-sm text-muted-foreground", className)}
+      className={cn("wrap-anywhere text-sm text-muted-foreground", className)}
       {...props}
     />
   )
