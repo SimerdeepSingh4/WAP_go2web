@@ -19,14 +19,15 @@ const { default: CreditPurchaseRate } = await import("../models/credit-purchase-
 const { default: platformSettings } = await import("../models/platformSettings.model.js");
 const { NotificationEvent } = await import("../models/notification.model.js");
 const { createUserWithWallet } = await import("./user-account.helper.js");
-const { createUser } = await import("../controllers/user.controller.js");
+const { createUser, checkUsername, updateUser } = await import("../controllers/user.controller.js");
+const { checkUsernameAvailability } = await import("./username-availability.helper.js");
 
 let mongo;
 
 before(async () => {
     mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     await mongoose.connect(mongo.getUri(), { autoIndex: false });
-    await Promise.all([userModel.init(), walletModel.init(), CreditPurchaseRate.init(), platformSettings.init(), NotificationEvent.init()]);
+    await Promise.all([userModel.createIndexes(), walletModel.init(), CreditPurchaseRate.init(), platformSettings.init(), NotificationEvent.init()]);
 });
 
 after(async () => {
@@ -186,4 +187,94 @@ test("createUser configures optional initial purchase rates atomically and rejec
     const rateMap = Object.fromEntries(savedRates.map((r) => [r.category, r.unitPriceInr.toString()]));
     assert.equal(rateMap.CAMPAIGN, "0.35");
     assert.equal(rateMap.NUMBER_FILTERING, "0.12");
+});
+
+test("createUser enforces case-insensitive username uniqueness and returns available suggestions", async () => {
+    const admin = { _id: new mongoose.Types.ObjectId(), role: "Super Admin" };
+    const base = { email: "unique@example.test", phone: "+919876543213", companyName: "Acme Corp", password: "password123" };
+
+    const first = mockResponse();
+    await createUser({ body: { ...base, username: "AcmePartner" }, user: admin }, first);
+    assert.equal(first.statusCode, 201);
+
+    const takenFirstSuggestion = mockResponse();
+    await createUser({ body: { ...base, username: "AcmePartner1" }, user: admin }, takenFirstSuggestion);
+    assert.equal(takenFirstSuggestion.statusCode, 201);
+
+    const duplicate = mockResponse();
+    await createUser({ body: { ...base, username: "  acmepartner  " }, user: admin }, duplicate);
+    assert.equal(duplicate.statusCode, 409);
+    assert.equal(duplicate.body.code, "USERNAME_TAKEN");
+    assert.equal(duplicate.body.available, false);
+    assert.ok(Array.isArray(duplicate.body.suggestions) && duplicate.body.suggestions.length >= 3);
+    assert.ok(!duplicate.body.suggestions.some((s) => s.toLowerCase() === "acmepartner" || s.toLowerCase() === "acmepartner1"));
+
+    for (const suggestion of duplicate.body.suggestions) {
+        const check = await checkUsernameAvailability(suggestion);
+        assert.equal(check.available, true, `Suggested username ${suggestion} should be available`);
+    }
+
+    const picked = mockResponse();
+    await createUser({ body: { ...base, username: duplicate.body.suggestions[0] }, user: admin }, picked);
+    assert.equal(picked.statusCode, 201);
+});
+
+test("checkUsername and updateUser validate uniqueness cleanly with excludeId", async () => {
+    const admin = { _id: new mongoose.Types.ObjectId(), role: "Super Admin" };
+    const base = { email: "edit-unique@example.test", phone: "+919876543214", companyName: "Acme Corp", password: "password123" };
+
+    const accountA = mockResponse();
+    await createUser({ body: { ...base, username: "AlphaSeller", role: "Reseller" }, user: admin }, accountA);
+    assert.equal(accountA.statusCode, 201);
+
+    const accountB = mockResponse();
+    await createUser({ body: { ...base, username: "BetaSeller", role: "Reseller" }, user: admin }, accountB);
+    assert.equal(accountB.statusCode, 201);
+
+    const checkSelf = mockResponse();
+    await checkUsername({ query: { username: "AlphaSeller", excludeId: String(accountA.body.user.id) } }, checkSelf);
+    assert.equal(checkSelf.statusCode, 200);
+    assert.equal(checkSelf.body.available, true);
+
+    const checkTaken = mockResponse();
+    await checkUsername({ query: { username: "alphaseller", excludeId: String(accountB.body.user.id) } }, checkTaken);
+    assert.equal(checkTaken.statusCode, 200);
+    assert.equal(checkTaken.body.available, false);
+    assert.ok(checkTaken.body.suggestions.length >= 3);
+
+    const renameCollision = mockResponse();
+    await updateUser(
+        { params: { id: String(accountB.body.user.id) }, body: { username: "ALPHASELLER" }, user: admin },
+        renameCollision
+    );
+    assert.equal(renameCollision.statusCode, 409);
+    assert.equal(renameCollision.body.code, "USERNAME_TAKEN");
+    assert.ok(renameCollision.body.suggestions.length >= 3);
+
+    const renameOk = mockResponse();
+    await updateUser(
+        { params: { id: String(accountB.body.user.id) }, body: { username: renameCollision.body.suggestions[0] }, user: admin },
+        renameOk
+    );
+    assert.equal(renameOk.statusCode, 200);
+    assert.equal(renameOk.body.user.username, renameCollision.body.suggestions[0]);
+});
+
+test("unique username index catches direct duplicate lowercased inserts via pre-save", async () => {
+    await userModel.create({
+        username: "ConcurrentName",
+        email: "race1@example.test",
+        password: "password123",
+        role: "User",
+    });
+
+    await assert.rejects(
+        () => userModel.create({
+            username: "concurrentname",
+            email: "race2@example.test",
+            password: "password123",
+            role: "User",
+        }),
+        (err) => err?.code === 11000
+    );
 });

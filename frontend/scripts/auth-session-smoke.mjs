@@ -137,9 +137,9 @@ try {
 
   role='User';
   const counts=()=>({me:authRequests.filter(r=>r.path==='/auth/me').length,pins:authRequests.filter(r=>r.path==='/review-pins').length});
-  const goLogin=async path=>{await send('Page.navigate',{url:origin+path});await waitFor("Boolean(document.querySelector('#identifier')) && location.pathname==='/login'");await delay(200);};
-  const observe=()=>evaluate("window.__sessionScreens=0;window.__loginInput=document.querySelector('#identifier');window.__authObserver?.disconnect();window.__authObserver=new MutationObserver(()=>{if(document.body.textContent.includes('Updating your browser session'))window.__sessionScreens++;});window.__authObserver.observe(document.body,{subtree:true,childList:true,characterData:true});");
-  const stableLogin=async()=>{assert(await evaluate("location.pathname==='/login' && document.querySelector('#identifier')===window.__loginInput && !document.body.textContent.includes('Updating your browser session')"));assert.equal(await evaluate('window.__sessionScreens'),0);};
+  const goLogin=async path=>{await send('Page.navigate',{url:origin+path});await waitFor("Boolean(document.querySelector('#username')) && location.pathname==='/login'");await delay(200);};
+  const observe=()=>evaluate("window.__sessionScreens=0;window.__loginInput=document.querySelector('#username');window.__authObserver?.disconnect();window.__authObserver=new MutationObserver(()=>{if(document.body.textContent.includes('Updating your browser session'))window.__sessionScreens++;});window.__authObserver.observe(document.body,{subtree:true,childList:true,characterData:true});");
+  const stableLogin=async()=>{assert(await evaluate("location.pathname==='/login' && document.querySelector('#username')===window.__loginInput && !document.body.textContent.includes('Updating your browser session')"));assert.equal(await evaluate('window.__sessionScreens'),0);};
   await goLogin('/login');await observe();
   await check('Signed-out login sends no protected review-pin requests',async()=>{
     await delay(1800);const c=counts();assert(c.me>=1&&c.me<=2,JSON.stringify(c));assert.equal(c.pins,0);await stableLogin();assert.equal(await evaluate("Boolean(document.querySelector('.skiper46-dock'))"),false);
@@ -160,7 +160,7 @@ try {
     const before=counts();await goLogin('/');await observe();await delay(1000);const after=counts();assert(after.me-before.me<=2,JSON.stringify({before,after}));assert.equal(after.pins,0);await stableLogin();
   });
   await check('Invalid credentials stay on the same login form without session refresh',async()=>{
-    rejectLogin=true;const before=counts();await setValue('#identifier','user@example.test');await setValue('#password','test-only-password');await click('Sign in');await waitFor("document.querySelector('#login-error')?.textContent.includes('Invalid credentials')");await delay(300);assert.deepEqual(counts(),before);await stableLogin();rejectLogin=false;
+    rejectLogin=true;const before=counts();await setValue('#username','testuser');await setValue('#password','test-only-password');await click('Sign in');await waitFor("document.querySelector('#login-error')?.textContent.includes('Invalid credentials')");await delay(300);assert.deepEqual(counts(),before);await stableLogin();rejectLogin=false;
   });
   await check('Successful login enables review pins only after authentication',async()=>{
     await click('Sign in');await waitFor("location.pathname==='/user' && Boolean(document.querySelector('.overview-metric-card'))");await waitFor("Boolean(document.querySelector('.skiper46-dock'))");await delay(300);
@@ -170,7 +170,7 @@ try {
     authenticated=false;const before=counts();
     if(process.env.AUTH_SMOKE_ORIGIN)await evaluate("(async()=>{const {default:api}=await import('/src/api/client.js');try{await api.get('/review-pins',{params:{page:'/user/credits'}});}catch{}})()");
     else await evaluate("window.dispatchEvent(new CustomEvent('auth:unauthorized'))");
-    await waitFor("Boolean(document.querySelector('#identifier')) && location.pathname==='/login'");await delay(500);await observe();const after=counts();assert.equal(after.me,before.me,JSON.stringify({before,after}));
+    await waitFor("Boolean(document.querySelector('#username')) && location.pathname==='/login'");await delay(500);await observe();const after=counts();assert.equal(after.me,before.me,JSON.stringify({before,after}));
     await delay(1500);assert.deepEqual(counts(),after);await stableLogin();assert.equal(await evaluate("Boolean(document.querySelector('.skiper46-dock'))"),false);
   });
   await check('Refocusing login after expiry makes no additional auth requests',async()=>{
@@ -178,7 +178,7 @@ try {
   });
   await check('Browser-session notifications still synchronize external sign-in and sign-out',async()=>{
     authenticated=true;await evaluate("window.dispatchEvent(new CustomEvent('auth:session-changed'))");await waitFor("location.pathname==='/user' && Boolean(document.querySelector('.overview-metric-card'))");
-    authenticated=false;await evaluate("window.dispatchEvent(new CustomEvent('auth:session-changed'))");await waitFor("Boolean(document.querySelector('#identifier')) && location.pathname==='/login'");await observe();const before=counts();await delay(800);assert.deepEqual(counts(),before);await stableLogin();
+    authenticated=false;await evaluate("window.dispatchEvent(new CustomEvent('auth:session-changed'))");await waitFor("Boolean(document.querySelector('#username')) && location.pathname==='/login'");await observe();const before=counts();await delay(800);assert.deepEqual(counts(),before);await stableLogin();
   });
   assert.equal(runtimeErrors.length,0,runtimeErrors.join('\n'));
 

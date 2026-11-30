@@ -171,30 +171,25 @@ async function createDeviceSession(user, req, res) {
 
 export async function login(req, res) {
     try {
-        const { email, username, password } = req.body;
-        const identifier = (email || username || "").trim();
+        const { username, password } = req.body || {};
+        const normalizedUsername = typeof username === "string" ? username.trim() : "";
 
-        if (!identifier || !password) {
+        if (!normalizedUsername || !password) {
             return res.status(400).json({
-                message: "Email/username and password are required",
+                message: "Username and password are required",
                 success: false,
             });
         }
 
         const candidates = await userModel.find({
-            $or: [{ email: identifier.toLowerCase() }, { username: identifier }]
+            username: normalizedUsername,
         }).select("+password");
 
-        const exactUsername = candidates.find((candidate) => candidate.username === identifier);
         let user = null;
-        if (exactUsername) {
-            if (await exactUsername.comparePassword(password)) user = exactUsername;
-        } else {
-            for (const candidate of candidates) {
-                if (await candidate.comparePassword(password)) {
-                    user = candidate;
-                    break;
-                }
+        for (const candidate of candidates) {
+            if (await candidate.comparePassword(password)) {
+                user = candidate;
+                break;
             }
         }
         if (!user) {
@@ -529,25 +524,25 @@ export async function changePassword(req, res) {
  * POST /api/auth/forgot-password
  * ------------------------------
  * Public endpoint to request password assistance.
- * Identifies the user by email or username, resolves the reseller who created that user,
+ * Identifies the user by username, resolves the reseller who created that user,
  * and creates an urgent notification for that reseller.
  */
 export async function forgotPassword(req, res) {
     try {
-        const { identifier, email, username } = req.body || {};
-        const query = (identifier || email || username || "").trim();
+        const { username } = req.body || {};
+        const normalizedUsername = typeof username === "string" ? username.trim() : "";
 
-        if (!query) {
+        if (!normalizedUsername) {
             return res.status(400).json({
                 success: false,
-                message: "Please enter your email or username.",
+                message: "Please enter your username.",
             });
         }
 
-        const escaped = query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        const escaped = normalizedUsername.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
         const user = await userModel.findOne({
             $or: [
-                { email: query.toLowerCase() },
+                { usernameLower: normalizedUsername.toLowerCase() },
                 { username: { $regex: new RegExp("^" + escaped + "$", "i") } },
             ],
         });
@@ -556,7 +551,7 @@ export async function forgotPassword(req, res) {
         if (!user) {
             return res.status(200).json({
                 success: true,
-                message: "If an account with that email or username exists, a notification has been sent to your account manager.",
+                message: "If an account with that username exists, a notification has been sent to your account manager.",
             });
         }
 
@@ -641,7 +636,7 @@ export async function forgotPassword(req, res) {
 
         return res.status(200).json({
             success: true,
-            message: "If an account with that email or username exists, a notification has been sent to your account manager.",
+            message: "If an account with that username exists, a notification has been sent to your account manager.",
         });
     } catch (error) {
         console.error("ForgotPassword error:", error);

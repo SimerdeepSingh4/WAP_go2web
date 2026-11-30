@@ -1,7 +1,10 @@
 import { AccountCreationFields, AccountCreationLabel, AccountCreationPassword } from "@/features/accounts/components/AccountCreationFields";
 import AccountCredentialsShareDialog from "@/features/accounts/components/AccountCredentialsShareDialog";
+import UsernameAvailabilityHint from "@/features/accounts/components/UsernameAvailabilityHint";
+import { useUsernameAvailability } from "@/features/accounts/hooks/useUsernameAvailability";
+import { isUsernameTakenError, validateAccountActionFields } from "@/features/accounts/lib/accountFormValidation";
 import { accountCreationPlaceholders } from "@/features/accounts/lib/accountCredentials";
-import { useState, useRef } from "react";
+import { useState, useRef, useMemo } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
@@ -17,8 +20,20 @@ export default function ResellerActionForm({ title, description, action, success
   const [values, setValues] = useState(initialValues);
   const [sharedCredentials, setSharedCredentials] = useState(null);
   const [reviewing, setReviewing] = useState(false);
+  const [verifying, setVerifying] = useState(false);
   const [errors, setErrors] = useState({});
   const [error, setError] = useState("");
+  const isAccountForm = ["createAccount", "updateAccount"].includes(action) && fields.some(field => field.key === "username");
+  const editAccountId = useMemo(() => {
+    if (!isAccountForm || action !== "updateAccount") return undefined;
+    try { return payload?.(initialValues)?.id; } catch { return undefined; }
+  }, [isAccountForm, action, payload, initialValues]);
+  const usernameCheck = useUsernameAvailability({
+    enabled: isAccountForm && !reviewing,
+    username: values.username,
+    excludeId: editAccountId,
+    initialUsername: action === "updateAccount" ? initialValues?.username : "",
+  });
   const mutation = useResellerMutation(action, successMessage, (data) => {
     if (pendingCredentials.current) {
       setSharedCredentials({ ...pendingCredentials.current, result: data });
@@ -28,9 +43,13 @@ export default function ResellerActionForm({ title, description, action, success
     onClose?.(data);
   });
   function change(key, value) { setValues((old) => ({ ...old, [key]: value })); setErrors((old) => ({ ...old, [key]: undefined })); setError(""); mutation.reset(); }
-  function submit(event) {
+  function handleSelectSuggestion(suggestion) {
+    usernameCheck.selectSuggestion(suggestion);
+    change("username", suggestion);
+  }
+  async function submit(event) {
     event.preventDefault();
-    if (submitting.current) return;
+    if (submitting.current || verifying) return;
     if (reviewing) {
       submitting.current = true;
       const body = payload(values);
@@ -43,28 +62,44 @@ export default function ResellerActionForm({ title, description, action, success
             isReset: action === "updateAccount",
           }
         : null;
-      mutation.mutate(body, { onSettled: () => { submitting.current = false; } });
+      mutation.mutate(body, {
+        onError: (err) => {
+          if (isAccountForm && isUsernameTakenError(err)) {
+            const conflict = usernameCheck.applyServerConflict(err, body.username || values.username);
+            pendingCredentials.current = null;
+            setReviewing(false);
+            setErrors((old) => ({ ...old, username: conflict.message }));
+            setError(conflict.message);
+            mutation.reset();
+          }
+        },
+        onSettled: () => { submitting.current = false; },
+      });
       return;
     }
-    const invalid = {};
-    for (const field of fields) {
-      const value = String(values[field.key] ?? "");
-      if (field.required && !value.trim()) invalid[field.key] = `${field.label} is required.`;
-      else if (value && field.type === "email" && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) invalid[field.key] = "Enter a valid email address.";
-      else if (field.type === "number" && value && (!Number.isFinite(Number(value)) || (field.min != null && Number(value) < field.min))) invalid[field.key] = `Enter a number of at least ${field.min ?? 0}.`;
-      else if (field.type === "number" && field.step === 1 && value && (value.includes(".") || !Number.isInteger(Number(value)))) invalid[field.key] = `${field.label} cannot have decimal values. Enter a whole number.`;
-      else if (field.type === "tel" && value && !/^\+?\d{7,15}$/.test(value.trim().replace(/[\s().-]/g, ""))) invalid[field.key] = "Enter a phone number with 7 to 15 digits, including country code.";
-      else if (field.maxLength && value.length > field.maxLength) invalid[field.key] = `Use at most ${field.maxLength} characters.`;
+    const invalid = validateAccountActionFields(fields, values);
+    let message = Object.values(invalid)[0] || validate?.(values) || "";
+    if (isAccountForm && !invalid.username && String(values.username ?? "").trim()) {
+      setVerifying(true);
+      try {
+        const result = await usernameCheck.verifyNow(values.username);
+        if (!result.available) {
+          invalid.username = result.message || "This username is already taken.";
+          message = invalid.username;
+        }
+      } finally {
+        setVerifying(false);
+      }
     }
-    const message = Object.values(invalid)[0] || validate?.(values) || "";
     setErrors(invalid); setError(message);
     if (message) { document.getElementById(`reseller-${Object.keys(invalid)[0] || fields[0]?.key}`)?.focus(); toast.add({ title: "Check the form", description: message, type: "error" }); return; }
     setReviewing(true);
   }
-  const isAccountForm = ["createAccount", "updateAccount"].includes(action) && fields.some(field => field.key === "username");
   function renderField(field) {
     const Control = isAccountForm && field.type === "password" ? AccountCreationPassword : Input;
     const isAllocationAmount = action === "allocate" && field.key === "amount";
+    const isUsernameField = isAccountForm && field.key === "username";
+    const hasFieldError = Boolean(errors[field.key] || (isUsernameField && usernameCheck.isTaken));
     return <Field key={field.key} id={`reseller-${field.key}`} label={isAccountForm ? <AccountCreationLabel label={field.label} /> : field.label} hint={field.hint}>
         {field.options ? <FilterSelect id={`reseller-${field.key}`} label={field.label} invalid={Boolean(errors[field.key])} describedBy={errors[field.key] ? `error-${field.key}` : field.hint ? `reseller-${field.key}-hint` : undefined} value={values[field.key]} onChange={(value) => change(field.key, value)} options={field.options} accountSearch={field.key === "resellerId" ? { role: "Reseller" } : ["toUserId", "fromUserId", "userId"].includes(field.key) ? { active: true, purpose: "credits" } : undefined} /> : field.type === "textarea" ? <Textarea id={`reseller-${field.key}`} value={values[field.key]} onChange={(e) => change(field.key, e.target.value)} maxLength={field.maxLength} aria-invalid={Boolean(errors[field.key])} aria-describedby={errors[field.key] ? `error-${field.key}` : undefined} rows={3} /> : <Control
           placeholder={isAccountForm ? accountCreationPlaceholders[field.key] : undefined}
@@ -80,10 +115,17 @@ export default function ResellerActionForm({ title, description, action, success
           autoComplete={field.type === "password" ? "new-password" : "off"}
           maxLength={field.maxLength}
           aria-required={field.required}
-          aria-invalid={Boolean(errors[field.key])}
+          aria-invalid={hasFieldError}
           aria-describedby={errors[field.key] ? `error-${field.key}` : field.hint ? `reseller-${field.key}-hint` : undefined}
         />}
-        {errors[field.key] && <p id={`error-${field.key}`} className="text-xs text-destructive">{errors[field.key]}</p>}
+        {errors[field.key] && <p id={`error-${field.key}`} className="text-xs text-destructive" style={{ color: "var(--destructive)" }}>{errors[field.key]}</p>}
+        {isUsernameField && (
+          <UsernameAvailabilityHint
+            check={usernameCheck}
+            hasFieldError={Boolean(errors[field.key])}
+            onSelectSuggestion={handleSelectSuggestion}
+          />
+        )}
       </Field>;
   }
   if (sharedCredentials) {
@@ -102,7 +144,7 @@ export default function ResellerActionForm({ title, description, action, success
       {reviewing ? <ActionReview action={action} values={values}>{review(values)}</ActionReview> : (isAccountForm ? <AccountCreationFields fields={fields} renderField={renderField} role={role} /> : fields.map(renderField))}
       <FormError message={error || mutation.error?.message} />
       </div>
-      <div className={isAccountForm ? "account-create-footer" : "action-dialog-footer"}>{isAccountForm && <span>{action === "createAccount" ? `Review the details before creating the ${role.toLowerCase()}.` : "Review your changes before saving."}</span>}<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={mutation.isPending} onClick={() => reviewing ? setReviewing(false) : onClose()}>{reviewing ? "Edit details" : "Cancel"}</Button><Button type="submit" disabled={mutation.isPending}>{mutation.isPending ? "Saving…" : reviewing ? submitLabel : isAccountForm ? `Review ${role.toLowerCase()}` : actionReviewLabel(action)}</Button></div></div>
+      <div className={isAccountForm ? "account-create-footer" : "action-dialog-footer"}>{isAccountForm && <span>{action === "createAccount" ? `Review the details before creating the ${role.toLowerCase()}.` : "Review your changes before saving."}</span>}<div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={mutation.isPending || verifying} onClick={() => reviewing ? setReviewing(false) : onClose()}>{reviewing ? "Edit details" : "Cancel"}</Button><Button type="submit" disabled={mutation.isPending || verifying}>{mutation.isPending ? "Saving…" : verifying ? "Checking…" : reviewing ? submitLabel : isAccountForm ? `Review ${role.toLowerCase()}` : actionReviewLabel(action)}</Button></div></div>
     </form>
   </DialogContent></Dialog>;
 }

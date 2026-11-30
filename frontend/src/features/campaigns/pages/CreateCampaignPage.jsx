@@ -149,7 +149,8 @@ export default function CreateCampaignPage() {
   const charCount = messageText.length;
   const isOverCharacterLimit = charCount > CHARACTER_LIMIT;
 
-  const { validRecipients, duplicatesCount, invalidCount, invalidEntries, enteredCount } = useMemo(() => parseRecipients(rawRecipients), [rawRecipients]);
+  const { validRecipients, invalidCount, invalidEntries, enteredCount } = useMemo(() => parseRecipients(rawRecipients), [rawRecipients]);
+  const validLineCount = Math.max(0, enteredCount - invalidCount);
   const totalRecipients = enteredCount;
   const estimate = campaignEstimate({ role: user?.role, recipients: totalRecipients, availableCredits: currentBalance });
   const estimatedCost = estimate.cost;
@@ -543,8 +544,7 @@ export default function CreateCampaignPage() {
             readRecipientsFile(e.dataTransfer.files?.[0]);
           }}
           onReadFile={readRecipientsFile}
-          totalRecipients={validRecipients.length}
-          duplicatesCount={duplicatesCount}
+          totalRecipients={validLineCount}
           invalidCount={invalidCount}
           invalidEntries={invalidEntries}
           inputError={recipientTracking.inputError}
@@ -598,7 +598,6 @@ export default function CreateCampaignPage() {
         scheduledTime={scheduledTime}
         totalMediaCount={totalMediaCount}
         mediaName={Object.values(media).find(Boolean)?.name}
-        duplicatesCount={duplicatesCount}
         error={createCampaignMutation.error}
         onSubmit={() => {
           if (submitting.current) return;
