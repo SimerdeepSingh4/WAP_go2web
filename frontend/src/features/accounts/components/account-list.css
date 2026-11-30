@@ -215,17 +215,29 @@ html:not([data-branded="true"]) .account-profile-sheet {
   }
 
   .portal-main .account-card-list .mobile-record-highlights {
-    background: color-mix(in srgb, #2563eb 10%, var(--card));
-    border-color: color-mix(in srgb, #2563eb 24%, var(--border));
+    background: #0f1f3d;
+    border-color: #1e3562;
   }
 
   .dark .portal-main .account-card-list .mobile-record-highlights {
-    background: color-mix(in srgb, #3b82f6 16%, var(--card));
-    border-color: color-mix(in srgb, #3b82f6 32%, var(--border));
+    background: #0b1220;
+    border-color: #27344a;
   }
 
   .portal-main .account-card-list .mobile-record-stat-label {
-    color: color-mix(in srgb, var(--foreground) 68%, transparent);
+    color: rgba(219, 234, 254, 0.74);
+  }
+
+  .portal-main .account-card-list .mobile-record-stat-val {
+    color: #f8fafc;
+  }
+
+  .portal-main .account-card-list .mobile-record-stat-val .text-muted-foreground {
+    color: #e2e8f0;
+  }
+
+  .portal-main .account-card-list .mobile-record-stat-val .text-destructive {
+    color: #fca5a5;
   }
 
   .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-highlights {
