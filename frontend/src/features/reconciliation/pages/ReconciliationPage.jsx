@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
 import { toast } from "@/components/ui/toast";
+import { useAuth } from "@/features/auth/hooks/useAuth";
 import { dateTime } from "@/lib/format";
 import { TableSkeleton, ListSkeleton, MetricCardsSkeleton } from "@/components/ui/page-skeletons";
 import { reconciliationApi } from "../services/reconciliation.api";
@@ -60,12 +61,13 @@ function LedgerEntry({ row }) {
 }
 
 function AuditHistory({ userId }) {
+  const { user } = useAuth();
   const [view, setView] = useState("reconciliation"), [page, setPage] = useState(1);
   const query = useQuery({ queryKey: ["credit-reconciliation", "history", userId, view, page], queryFn: ({ signal }) => view === "wallet" ? reconciliationApi.walletAudit(userId, page, signal) : reconciliationApi.history(userId, page, signal) });
   return <section className="credit-audit-history"><div className="credit-mini-tabs">{[["reconciliation", "Reconciliation history"], ["wallet", "Wallet audit records"]].map(([value, label]) => <button key={value} type="button" aria-pressed={view === value} onClick={() => { setView(value); setPage(1); }}>{label}</button>)}</div><p className="credit-caption">Records are permanent. Wallet events show the saved before/after amounts; reconciliation events preserve investigation reasons and confirmation outcomes.</p>
     {query.isPending ? <ListSkeleton count={4} /> : query.isError ? <QueryError query={query} /> : !query.data.items.length ? <div className="credit-empty"><History /><strong>No records in this view</strong><p>Historical activity may predate detailed audit logging. Missing evidence is not treated as proof.</p></div> : <div className="credit-audit-events">{query.data.items.map(event => <details key={event._id}><summary><span><strong>{historyLabels[event.action] || event.action.replace(/^wallet\./, "Wallet ")}</strong><small>{event.actor?.name || event.actor?.role || "System"} · {dateTime(event.createdAt || event.occurredAt)}</small></span><ChevronRight /></summary><div><dl>{view === "wallet" ? <><div><dt>Balance before</dt><dd>{event.data?.before?.balance == null ? "Not recorded" : `${number(event.data.before.balance)} credits`}</dd></div><div><dt>Balance after</dt><dd>{event.data?.after?.balance == null ? "Not recorded" : `${number(event.data.after.balance)} credits`}</dd></div>{event.data?.reason && <div><dt>Reason</dt><dd>{event.data.reason}</dd></div>}</> : <>{event.details?.reason && <div><dt>Reason</dt><dd>{event.details.reason}</dd></div>}{event.details?.sourceReference && <div><dt>Source evidence</dt><dd>{event.details.sourceReference}</dd></div>}{event.details?.error && <div><dt>Result</dt><dd>{event.details.error}</dd></div>}{event.details?.before && <div><dt>Before</dt><dd>Wallet {number(event.details.before.walletBalance)} · Ledger {number(event.details.before.expectedBalance)}</dd></div>}{event.details?.after && <div><dt>After</dt><dd>Wallet {number(event.details.after.walletBalance)} · Ledger {number(event.details.after.expectedBalance)}</dd></div>}</>}<div><dt>Signed audit reference</dt><dd><code>{event.auditHash || event.hash || "Not recorded"}</code></dd></div></dl></div></details>)}</div>}
     {query.data?.pagination && <Pager page={page} pages={query.data.pagination.pages} onChange={setPage} busy={query.isFetching} />}
-    <Link className="credit-text-link" to={`/admin/audit?search=${encodeURIComponent(userId)}&scope=all`}>Open full activity history<ArrowUpRight /></Link>
+    {Boolean(user?.auditLogEnabled) && <Link className="credit-text-link" to={`/admin/audit?search=${encodeURIComponent(userId)}&scope=all`}>Open full activity history<ArrowUpRight /></Link>}
   </section>;
 }
 

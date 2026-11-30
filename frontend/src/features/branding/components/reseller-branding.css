@@ -25,6 +25,18 @@
 .branding-address:focus-within { outline:2px solid var(--ring); outline-offset:2px; }
 .branding-address > span { flex-shrink:0; color:var(--muted-foreground); font-size:12px; }
 .branding-address input { min-width:0; border:0; padding-inline:0; box-shadow:none; outline:none; background:transparent; }
+.branding-subdomain-status { display:grid; gap:8px; padding:12px 14px; border:1px solid var(--border); border-radius:12px; background:var(--surface-subtle); }
+.branding-subdomain-status[data-state="approved"] { border-color:var(--status-success-border); background:var(--status-success-bg); }
+.branding-subdomain-status[data-state="pending"] { border-color:var(--status-warning-border); background:var(--status-warning-bg); }
+.branding-subdomain-status[data-state="rejected"] { border-color:var(--status-danger-border); background:var(--status-danger-bg); }
+.branding-subdomain-status-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+.branding-subdomain-actions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.branding-subdomain-badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:600; }
+.branding-subdomain-badge[data-tone="approved"] { color:var(--status-success-text); }
+.branding-subdomain-badge[data-tone="pending"] { color:var(--status-warning-text); }
+.branding-subdomain-badge[data-tone="rejected"] { color:var(--status-danger-text); }
+.branding-subdomain-url { margin:0; font-size:13px; font-weight:600; color:var(--foreground); overflow-wrap:anywhere; }
+.branding-subdomain-submit { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:8px; margin-top:4px; }
 .branding-colors-header { flex-wrap:wrap; align-items:center; }
 .branding-colors-header > div { flex:1 1 170px; }
 .branding-colors-body { gap:10px; }

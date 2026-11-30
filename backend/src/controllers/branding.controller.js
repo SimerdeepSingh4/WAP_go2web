@@ -2,11 +2,96 @@ import { BRAND_COLOR_FIELDS, BRAND_COLOR_PATTERN, brandColors } from "../../../s
 import crypto from "crypto";
 import path from "path";
 import { writeFile, unlink, mkdir } from "fs/promises";
+import mongoose from "mongoose";
 import sharp from "sharp";
 import userModel from "../models/user.model.js";
+import { Notification } from "../models/notification.model.js";
 import { extractSubdomain, validateSubdomain } from "../helpers/subdomain.helper.js";
 import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.config.js";
-import { broadcastAll, notifyResellerClients, notifyUser } from "../services/socket.service.js";
+import { broadcastAll, notifyResellerClients, notifyRole, notifyUser } from "../services/socket.service.js";
+
+function serializeSubdomainRequest(wl = {}) {
+    const request = wl?.subdomainRequest || {};
+    return {
+        requestedSubdomain: request.requestedSubdomain || "",
+        status: request.status || "none",
+        requestedAt: request.requestedAt || null,
+        reviewedAt: request.reviewedAt || null,
+        rejectionReason: request.rejectionReason || "",
+    };
+}
+
+function serializeResellerBranding(user) {
+    const isSuperAdmin = user.role === "Super Admin";
+    const now = new Date();
+    const wl = user.whiteLabel || {};
+    const isEnabled = isSuperAdmin ? true : Boolean(wl.enabled);
+    const expiresAt = isSuperAdmin ? null : (wl.expiresAt || null);
+    const isExpired = isSuperAdmin ? false : Boolean(isEnabled && expiresAt && new Date(expiresAt) <= now);
+    const isActive = isSuperAdmin ? true : Boolean(isEnabled && (!expiresAt || new Date(expiresAt) > now));
+    return {
+        enabled: isEnabled,
+        expiresAt,
+        isActive,
+        isExpired,
+        subdomain: wl.subdomain || "",
+        ...(isSuperAdmin ? {} : { subdomainRequest: serializeSubdomainRequest(wl) }),
+        brandName: wl.brandName || "",
+        logoUrl: wl.logoUrl || "",
+        ...brandColors(wl),
+    };
+}
+
+async function sendSubdomainNotification(recipients, { groupKey, title, body, href, subjectUserId, priority = "normal" }) {
+    try {
+        const list = Array.isArray(recipients) ? recipients : [recipients];
+        for (const recipient of list) {
+            if (!recipient?._id) continue;
+            const version = Date.now();
+            const eventId = `subdomain:${subjectUserId}:${version}`;
+            const saved = await Notification.findOneAndUpdate(
+                { recipientId: recipient._id, groupKey },
+                {
+                    $set: {
+                        recipientId: recipient._id,
+                        recipientRole: recipient.role,
+                        eventId,
+                        lastEventId: eventId,
+                        groupKey,
+                        itemType: "user",
+                        itemId: String(subjectUserId),
+                        changeType: "branding",
+                        fieldKey: "subdomainRequest",
+                        version,
+                        category: "accounts",
+                        priority,
+                        title,
+                        body,
+                        href,
+                        subjectUserId,
+                        managed: false,
+                        readAt: null,
+                        archivedAt: null,
+                        createdAt: new Date(),
+                    },
+                },
+                { upsert: true, returnDocument: "after" }
+            ).lean();
+            if (saved) {
+                notifyUser(recipient._id.toString(), "NOTIFICATION_CREATED", {
+                    id: saved._id,
+                    title: saved.title,
+                    body: saved.body,
+                    groupKey: saved.groupKey,
+                    toastId: `notification-${saved._id}`,
+                    version: saved.version,
+                });
+            }
+        }
+    } catch (error) {
+        console.warn("Subdomain notification skipped:", error.message);
+    }
+}
 
 function assertBrandingWritable(user, res, forbiddenMessage) {
     if (!user || !["Reseller", "Super Admin"].includes(user.role)) {
@@ -177,26 +262,9 @@ export async function getResellerBranding(req, res) {
             });
         }
 
-        const isSuperAdmin = user.role === "Super Admin";
-        const now = new Date();
-        const wl = user.whiteLabel || {};
-        const isEnabled = isSuperAdmin ? true : Boolean(wl.enabled);
-        const expiresAt = isSuperAdmin ? null : (wl.expiresAt || null);
-        const isExpired = isSuperAdmin ? false : Boolean(isEnabled && expiresAt && new Date(expiresAt) <= now);
-        const isActive = isSuperAdmin ? true : Boolean(isEnabled && (!expiresAt || new Date(expiresAt) > now));
-
         return res.status(200).json({
             success: true,
-            branding: {
-                enabled: isEnabled,
-                expiresAt,
-                isActive,
-                isExpired,
-                subdomain: wl.subdomain || "",
-                brandName: wl.brandName || "",
-                logoUrl: wl.logoUrl || "",
-                ...brandColors(wl),
-            },
+            branding: serializeResellerBranding(user),
         });
     } catch (error) {
         console.error("getResellerBranding error:", error);
@@ -209,6 +277,7 @@ export async function getResellerBranding(req, res) {
 
 /**
  * Authenticated endpoint: Update branding settings for the logged-in Reseller.
+ * Resellers cannot directly assign subdomains; those go through requestResellerSubdomain.
  * PATCH /api/reseller/branding
  */
 export async function updateResellerBranding(req, res) {
@@ -225,37 +294,13 @@ export async function updateResellerBranding(req, res) {
         if (isSuperAdmin) {
             user.whiteLabel.enabled = true;
         }
-        const { subdomain, brandName } = req.body;
+        const { brandName } = req.body;
 
-        // Subdomain validation
-        if (Object.hasOwn(req.body, "subdomain")) {
-            if (subdomain === "" || subdomain === null) {
-                user.whiteLabel.subdomain = "";
-            } else {
-                const subValidation = validateSubdomain(subdomain);
-                if (!subValidation.valid) {
-                    return res.status(400).json({
-                        message: subValidation.error,
-                        success: false,
-                    });
-                }
-
-                // Check if another reseller already owns this subdomain
-                const existing = await userModel.findOne({
-                    _id: { $ne: user._id },
-                    role: "Reseller",
-                    "whiteLabel.subdomain": subValidation.normalized,
-                });
-
-                if (existing) {
-                    return res.status(409).json({
-                        message: `The subdomain "${subValidation.normalized}" is already taken by another reseller.`,
-                        success: false,
-                    });
-                }
-
-                user.whiteLabel.subdomain = subValidation.normalized;
-            }
+        if (!isSuperAdmin && Object.hasOwn(req.body, "subdomain")) {
+            return res.status(403).json({
+                message: "Subdomain changes require Super Admin approval. Submit a subdomain request instead.",
+                success: false,
+            });
         }
 
         // Brand Name validation
@@ -290,16 +335,7 @@ export async function updateResellerBranding(req, res) {
         return res.status(200).json({
             success: true,
             message: "Branding settings saved successfully.",
-            branding: {
-                enabled: user.whiteLabel.enabled,
-                expiresAt: user.whiteLabel.expiresAt,
-                isActive: true,
-                isExpired: false,
-                subdomain: user.whiteLabel.subdomain || "",
-                brandName: user.whiteLabel.brandName || "",
-                logoUrl: user.whiteLabel.logoUrl || "",
-                ...brandColors(user.whiteLabel),
-            },
+            branding: serializeResellerBranding(user),
         });
     } catch (error) {
         console.error("updateResellerBranding error:", error);
@@ -453,6 +489,324 @@ export async function removeResellerLogo(req, res) {
         console.error("removeResellerLogo error:", error);
         return res.status(500).json({
             message: "Failed to remove brand logo.",
+            success: false,
+        });
+    }
+}
+
+/**
+ * Reseller: Submit a subdomain request for Super Admin approval.
+ * POST /api/branding/reseller/subdomain-request
+ */
+export async function requestResellerSubdomain(req, res) {
+    try {
+        const user = await userModel.findById(req.user._id);
+        const isSuperAdmin = assertBrandingWritable(
+            user,
+            res,
+            "Only Resellers with active white-label access can request a subdomain."
+        );
+        if (isSuperAdmin === null) return;
+        if (isSuperAdmin) {
+            return res.status(403).json({
+                message: "Platform branding does not require a reseller subdomain request.",
+                success: false,
+            });
+        }
+
+        const subValidation = validateSubdomain(req.body?.subdomain);
+        if (!subValidation.valid) {
+            return res.status(400).json({ message: subValidation.error, success: false });
+        }
+        const normalized = subValidation.normalized;
+
+        if ((user.whiteLabel?.subdomain || "") === normalized) {
+            return res.status(400).json({
+                message: `"${normalized}" is already your active subdomain.`,
+                success: false,
+            });
+        }
+
+        const conflict = await userModel.exists({
+            _id: { $ne: user._id },
+            role: "Reseller",
+            $or: [
+                { "whiteLabel.subdomain": normalized },
+                {
+                    "whiteLabel.subdomainRequest.status": "pending",
+                    "whiteLabel.subdomainRequest.requestedSubdomain": normalized,
+                },
+            ],
+        });
+        if (conflict) {
+            return res.status(409).json({
+                message: `The subdomain "${normalized}" is already taken or waiting for approval.`,
+                success: false,
+            });
+        }
+
+        user.whiteLabel = user.whiteLabel || {};
+        user.whiteLabel.subdomainRequest = {
+            requestedSubdomain: normalized,
+            status: "pending",
+            requestedAt: new Date(),
+            reviewedAt: null,
+            reviewedBy: null,
+            rejectionReason: "",
+        };
+        user.$locals.actor = { _id: user._id, role: user.role, username: user.username };
+        await user.save();
+
+        const superAdmins = await userModel.find({ role: "Super Admin" }).select("_id role").lean();
+        await sendSubdomainNotification(superAdmins, {
+            groupKey: `subdomain-request:${user._id}`,
+            title: `Subdomain approval request: ${normalized}`,
+            body: `Reseller "${user.username}" requested the subdomain "${normalized}.panel.ddsoftware.in".`,
+            href: `/admin/resellers?account=${user._id}`,
+            subjectUserId: user._id,
+            priority: "urgent",
+        });
+
+        broadcastBrandingUpdate(user);
+        notifyRole("Super Admin", "SUBDOMAIN_REQUEST_UPDATED", {
+            resellerId: user._id,
+            status: "pending",
+            requestedSubdomain: normalized,
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Subdomain request submitted. Waiting for Super Admin approval.",
+            branding: serializeResellerBranding(user),
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({
+                message: "This subdomain is already taken or waiting for approval.",
+                success: false,
+            });
+        }
+        console.error("requestResellerSubdomain error:", error);
+        return res.status(500).json({
+            message: "Failed to submit subdomain request.",
+            success: false,
+        });
+    }
+}
+
+/**
+ * Reseller: Withdraw a pending subdomain request.
+ * DELETE /api/branding/reseller/subdomain-request
+ */
+export async function cancelResellerSubdomainRequest(req, res) {
+    try {
+        const user = await userModel.findById(req.user._id);
+        const isSuperAdmin = assertBrandingWritable(
+            user,
+            res,
+            "Only Resellers with active white-label access can update subdomain requests."
+        );
+        if (isSuperAdmin === null) return;
+        if (isSuperAdmin) {
+            return res.status(403).json({
+                message: "Only Resellers can cancel reseller subdomain requests.",
+                success: false,
+            });
+        }
+
+        if (user.whiteLabel?.subdomainRequest?.status !== "pending") {
+            return res.status(400).json({
+                message: "There is no pending subdomain request to cancel.",
+                success: false,
+            });
+        }
+
+        user.whiteLabel.subdomainRequest = {
+            requestedSubdomain: "",
+            status: "none",
+            requestedAt: null,
+            reviewedAt: null,
+            reviewedBy: null,
+            rejectionReason: "",
+        };
+        user.$locals.actor = { _id: user._id, role: user.role, username: user.username };
+        await user.save();
+
+        broadcastBrandingUpdate(user);
+        notifyRole("Super Admin", "SUBDOMAIN_REQUEST_UPDATED", {
+            resellerId: user._id,
+            status: "none",
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: "Subdomain request cancelled.",
+            branding: serializeResellerBranding(user),
+        });
+    } catch (error) {
+        console.error("cancelResellerSubdomainRequest error:", error);
+        return res.status(500).json({
+            message: "Failed to cancel subdomain request.",
+            success: false,
+        });
+    }
+}
+
+/**
+ * Super Admin: List reseller subdomain requests.
+ * GET /api/branding/subdomain-requests
+ */
+export async function getSubdomainRequests(req, res) {
+    try {
+        const statusFilter = req.query?.status;
+        const statuses = statusFilter && ["pending", "approved", "rejected"].includes(statusFilter)
+            ? [statusFilter]
+            : ["pending", "approved", "rejected"];
+        const resellers = await userModel
+            .find({
+                role: "Reseller",
+                "whiteLabel.subdomainRequest.status": { $in: statuses },
+            })
+            .select("username email companyName whiteLabel")
+            .sort({ "whiteLabel.subdomainRequest.requestedAt": -1, updatedAt: -1 })
+            .lean();
+
+        const requests = resellers.map((reseller) => {
+            const reqInfo = serializeSubdomainRequest(reseller.whiteLabel);
+            return {
+                resellerId: reseller._id,
+                username: reseller.username,
+                email: reseller.email,
+                companyName: reseller.companyName || "",
+                currentSubdomain: reseller.whiteLabel?.subdomain || "",
+                whiteLabelEnabled: Boolean(reseller.whiteLabel?.enabled),
+                ...reqInfo,
+            };
+        });
+
+        return res.status(200).json({ success: true, requests });
+    } catch (error) {
+        console.error("getSubdomainRequests error:", error);
+        return res.status(500).json({
+            message: "Failed to fetch subdomain requests.",
+            success: false,
+        });
+    }
+}
+
+/**
+ * Super Admin: Approve or reject a reseller's pending subdomain request.
+ * PATCH /api/branding/subdomain-requests/:resellerId
+ */
+export async function reviewSubdomainRequest(req, res) {
+    try {
+        const { resellerId } = req.params;
+        const { decision, rejectionReason } = req.body || {};
+        if (!mongoose.isValidObjectId(resellerId)) {
+            return res.status(400).json({ message: "Invalid reseller account ID.", success: false });
+        }
+        if (!["approve", "reject"].includes(decision)) {
+            return res.status(400).json({ message: "Decision must be approve or reject.", success: false });
+        }
+
+        const reseller = await userModel.findById(resellerId);
+        if (!reseller || reseller.role !== "Reseller") {
+            return res.status(404).json({ message: "Reseller account not found.", success: false });
+        }
+
+        const pendingRequest = reseller.whiteLabel?.subdomainRequest;
+        if (pendingRequest?.status !== "pending" || !pendingRequest?.requestedSubdomain) {
+            return res.status(400).json({
+                message: "This reseller does not have a pending subdomain request.",
+                success: false,
+            });
+        }
+
+        const requested = String(pendingRequest.requestedSubdomain).trim().toLowerCase();
+
+        if (decision === "approve") {
+            const subValidation = validateSubdomain(requested);
+            if (!subValidation.valid) {
+                return res.status(400).json({ message: subValidation.error, success: false });
+            }
+            const takenByOther = await userModel.exists({
+                _id: { $ne: reseller._id },
+                role: "Reseller",
+                "whiteLabel.subdomain": subValidation.normalized,
+            });
+            if (takenByOther) {
+                return res.status(409).json({
+                    message: `The subdomain "${subValidation.normalized}" is already owned by another reseller.`,
+                    success: false,
+                });
+            }
+
+            reseller.whiteLabel.subdomain = subValidation.normalized;
+            reseller.whiteLabel.subdomainRequest = {
+                requestedSubdomain: subValidation.normalized,
+                status: "approved",
+                requestedAt: pendingRequest.requestedAt || new Date(),
+                reviewedAt: new Date(),
+                reviewedBy: req.user._id,
+                rejectionReason: "",
+            };
+        } else {
+            reseller.whiteLabel.subdomainRequest = {
+                requestedSubdomain: requested,
+                status: "rejected",
+                requestedAt: pendingRequest.requestedAt || new Date(),
+                reviewedAt: new Date(),
+                reviewedBy: req.user._id,
+                rejectionReason: String(rejectionReason || "").trim().slice(0, 300),
+            };
+        }
+
+        reseller.$locals.actor = { _id: req.user._id, role: req.user.role, username: req.user.username };
+        await reseller.save();
+
+        await sendSubdomainNotification(reseller, {
+            groupKey: `subdomain-review:${reseller._id}`,
+            title: decision === "approve"
+                ? `Subdomain "${requested}" approved`
+                : `Subdomain request "${requested}" rejected`,
+            body: decision === "approve"
+                ? `Your workspace address https://${requested}.panel.ddsoftware.in is now active.`
+                : reseller.whiteLabel.subdomainRequest.rejectionReason
+                    ? `Reason: ${reseller.whiteLabel.subdomainRequest.rejectionReason}`
+                    : `Your request for "${requested}.panel.ddsoftware.in" was not approved. You can submit a new subdomain request in Settings.`,
+            href: "/reseller/settings?tab=branding",
+            subjectUserId: reseller._id,
+            priority: "normal",
+        });
+
+        broadcastBrandingUpdate(reseller);
+        notifyRole("Super Admin", "SUBDOMAIN_REQUEST_UPDATED", {
+            resellerId: reseller._id,
+            status: reseller.whiteLabel.subdomainRequest.status,
+            subdomain: reseller.whiteLabel.subdomain || "",
+        });
+
+        return res.status(200).json({
+            success: true,
+            message: decision === "approve"
+                ? `Approved subdomain "${requested}" for ${reseller.username}.`
+                : `Rejected subdomain request "${requested}" for ${reseller.username}.`,
+            reseller: {
+                id: reseller._id,
+                username: reseller.username,
+                whiteLabel: reseller.whiteLabel,
+            },
+        });
+    } catch (error) {
+        if (error?.code === 11000) {
+            return res.status(409).json({
+                message: "This subdomain is already owned by another reseller.",
+                success: false,
+            });
+        }
+        console.error("reviewSubdomainRequest error:", error);
+        return res.status(500).json({
+            message: "Failed to review subdomain request.",
             success: false,
         });
     }

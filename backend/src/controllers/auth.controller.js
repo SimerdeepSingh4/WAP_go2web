@@ -9,6 +9,7 @@ import { notifySession, notifyUser, notifyRole } from "../services/socket.servic
 import { authenticateBrowserSession, requestSessionCredentials, revokeBrowserSessions, sessionCookieOptions, tokenHash as hashSessionToken } from "../helpers/browser-session.js";
 import { DEFAULT_PLATFORM_SETTINGS, getPlatformSettingsDoc } from "../services/platform-settings.service.js";
 import { deleteUserDpImageFile } from "./user.controller.js";
+import { isAuditConfigured } from "../services/audit.service.js";
 
 async function getDeviceSessionPolicy() {
     try {
@@ -29,6 +30,34 @@ async function getDeviceSessionPolicy() {
 
 function isAccountExpired(user) {
     return user.status === "expired" || Boolean(user.expiresAt && new Date(user.expiresAt) <= new Date());
+}
+
+function serializeAuthUser(user, whiteLabel, sessionFlags = {}) {
+    return {
+        id: user._id,
+        username: user.username,
+        email: user.email,
+        phone: user.phone || "",
+        dp_img: user.dp_img || "",
+        role: user.role,
+        status: user.status,
+        isBlocked: user.status === "blocked",
+        accessReason: user.accessReason || "",
+        expiresAt: user.expiresAt || null,
+        isExpired: sessionFlags.isExpired ?? isAccountExpired(user),
+        ...(sessionFlags.includeSessionFlags
+            ? {
+                isPreview: Boolean(sessionFlags.isPreview),
+                isImpersonation: Boolean(sessionFlags.isImpersonation),
+                originalAdmin: sessionFlags.originalAdmin || null,
+            }
+            : {}),
+        maxVideoSizeMB: user.maxVideoSizeMB ?? 3,
+        featureAccess: user.featureAccess,
+        canManageClientCampaignLimits: user.canManageClientCampaignLimits === true,
+        auditLogEnabled: isAuditConfigured(),
+        whiteLabel,
+    };
 }
 
 export async function resolveUserWhiteLabel(user) {
@@ -213,23 +242,7 @@ export async function login(req, res) {
             message: "Login successful",
             success: true,
             currentSession: { id: session._id },
-            user: {
-                id: user._id,
-                username: user.username,
-                email: user.email,
-                phone: user.phone || "",
-                dp_img: user.dp_img || "",
-                role: user.role,
-                expiresAt: user.expiresAt || null,
-                status: user.status,
-                isBlocked: user.status === "blocked",
-                accessReason: user.accessReason || "",
-                isExpired: isAccountExpired(user),
-                maxVideoSizeMB: user.maxVideoSizeMB ?? 3,
-                featureAccess: user.featureAccess,
-                canManageClientCampaignLimits: user.canManageClientCampaignLimits === true,
-                whiteLabel,
-            },
+            user: serializeAuthUser(user, whiteLabel),
         });
     } catch (error) {
         if (error?.statusCode) {
@@ -375,26 +388,13 @@ export async function getMe(req, res) {
         const whiteLabel = await resolveUserWhiteLabel(req.user);
         return res.status(200).json({
             success: true,
-            user: {
-                id: req.user._id,
-                username: req.user.username,
-                email: req.user.email,
-                phone: req.user.phone || "",
-                dp_img: req.user.dp_img || "",
-                role: req.user.role,
-                status: req.user.status,
-                isBlocked: req.user.status === "blocked",
-                accessReason: req.user.accessReason || "",
-                expiresAt: req.user.expiresAt || null,
+            user: serializeAuthUser(req.user, whiteLabel, {
                 isExpired: req.accountExpired,
-                isPreview: req.isPreview || false,
-                isImpersonation: req.isImpersonation || false,
-                originalAdmin: req.originalAdmin || null,
-                maxVideoSizeMB: req.user.maxVideoSizeMB ?? 3,
-                featureAccess: req.user.featureAccess,
-                canManageClientCampaignLimits: req.user.canManageClientCampaignLimits === true,
-                whiteLabel,
-            },
+                includeSessionFlags: true,
+                isPreview: req.isPreview,
+                isImpersonation: req.isImpersonation,
+                originalAdmin: req.originalAdmin,
+            }),
             currentSession: {
                 id: req.session._id,
                 ip: req.session.ip,

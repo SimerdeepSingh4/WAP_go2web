@@ -19,7 +19,7 @@ const actorOf = req => req?.user ? { id: String(req.user._id), role: req.user.ro
 export async function recordCreditCaseEvent(userId, action, details, actor, session) {
     const signed = await appendAudit({ stream: `reconciliation:${userId}`, action: `reconciliation.${action}`, actor,
         data: { userId: String(userId), eventDigest: evidenceHash({ userId: String(userId), action, actor, details }), ...details } }, session);
-    await CreditCaseEvent.create([{ userId, action, actor, details, auditSequence: signed.sequence, auditHash: signed.hash }], { session });
+    await CreditCaseEvent.create([{ userId, action, actor, details, auditSequence: signed?.sequence ?? null, auditHash: signed?.hash ?? null }], { session });
 }
 
 export async function updateCreditCase(view, session, actor = actorOf()) {

@@ -43,6 +43,7 @@ import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricC
 import RowActionsMenu from "@/features/dashboard/components/RowActionsMenu";
 import { PageHeading, QueryState, SearchBox, FilterSelect, DataTable, ClearFiltersButton } from "../../dashboard/components/shared";
 import ActionForm from "../components/ActionForm";
+import SubdomainRequestsPanel, { ResellerSubdomainReviewBox } from "../components/SubdomainRequestsPanel";
 import WhiteLabelAccessDialog from "../components/WhiteLabelAccessDialog";
 import WhiteLabelAccessMenu from "../components/WhiteLabelAccessMenu";
 import { AccountMediaLimitsDialog } from "../components/MediaUploadLimits";
@@ -320,15 +321,16 @@ function AccountDetail({ account, onClose, onAction }) {
               {account.role === "Reseller" && (
                 <div className="grid grid-cols-2 items-start gap-3 py-2.5">
                   <dt>White-label access</dt>
-                  <dd>
+                  <dd className="space-y-2">
                     {account.whiteLabel?.enabled ? (
                       <Badge variant="outline" className="gap-1 text-xs border-emerald-500/30 text-emerald-600 dark:text-emerald-400 bg-emerald-500/5">
                         <Sparkles className="size-3 text-emerald-600" />
-                        {account.whiteLabel?.subdomain ? `${account.whiteLabel.subdomain}.go2web` : "Active"}
+                        {account.whiteLabel?.subdomain ? `${account.whiteLabel.subdomain}.panel.ddsoftware.in` : "Active"}
                       </Badge>
                     ) : (
                       <span className="text-muted-foreground">Disabled</span>
                     )}
+                    <ResellerSubdomainReviewBox account={account} />
                   </dd>
                 </div>
               )}
@@ -645,7 +647,21 @@ export default function Accounts({ role }) {
         {
           key: "whiteLabel",
           label: "White-Label",
-          render: (a) => <WhiteLabelAccessMenu account={a} onSelect={intent => setModal({ type: "whiteLabel", account: a, intent })} />,
+          render: (a) => (
+            <div className="space-y-1">
+              <WhiteLabelAccessMenu account={a} onSelect={intent => setModal({ type: "whiteLabel", account: a, intent })} />
+              {a.whiteLabel?.subdomainRequest?.status === "pending" && a.whiteLabel?.subdomainRequest?.requestedSubdomain && (
+                <button
+                  type="button"
+                  onClick={() => setDetail(a)}
+                  className="inline-flex items-center gap-1 rounded-md border border-amber-500/35 bg-amber-500/10 px-1.5 py-0.5 text-[10px] font-medium text-amber-700 hover:bg-amber-500/20 dark:text-amber-300"
+                >
+                  <Clock3 className="size-2.5 shrink-0" aria-hidden="true" />
+                  <span>Pending: {a.whiteLabel.subdomainRequest.requestedSubdomain}</span>
+                </button>
+              )}
+            </div>
+          ),
         },
       ]),
     {
@@ -729,6 +745,10 @@ export default function Accounts({ role }) {
         label={`${role} account overview`}
         items={accountMetrics}
       />
+
+      {role === "Reseller" && (
+        <SubdomainRequestsPanel resellers={roleAccounts} onOpenAccount={setDetail} />
+      )}
 
       <section className="account-directory" aria-label="Account directory">
         <div className="account-directory-toolbar">

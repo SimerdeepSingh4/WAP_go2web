@@ -1,4 +1,4 @@
-import { auditModelChange } from "../services/audit.service.js";
+import { auditModelChange, isAuditConfigured } from "../services/audit.service.js";
 import { creditTransactionOptions } from "./credit-amount.js";
 async function releaseOwned(target, error) {
     const session = target.auditOwnedSession;
@@ -12,6 +12,7 @@ export function auditQueryHooks(schema, kind) {
         if (kind === "wallet" && method === "findOneAndUpdate") continue;
         const deleting = /delete/i.test(method);
         schema.pre(method, { query: true, document: false }, async function () {
+            if (!isAuditConfigured()) return;
             if (!this.getOptions().session) {
                 this.auditOwnedSession = await this.model.db.startSession();
                 this.auditOwnedSession.startTransaction(creditTransactionOptions); this.setOptions({ session: this.auditOwnedSession });
@@ -22,6 +23,7 @@ export function auditQueryHooks(schema, kind) {
             this.auditBefore = await query.lean();
         });
         schema.post(method, { query: true, document: false }, async function (result) {
+            if (!isAuditConfigured() && !this.auditOwnedSession) return;
             const session = this.getOptions().session;
             if (!deleting && !this.auditBefore?.length && this.getOptions().upsert) {
                 const after = await this.model.findById(result?.upsertedId || result?._id).session(session).lean();

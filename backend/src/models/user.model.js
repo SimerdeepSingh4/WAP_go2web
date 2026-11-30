@@ -110,6 +110,38 @@ const userSchema = new mongoose.Schema(
                 lowercase: true,
                 default: "",
             },
+            subdomainRequest: {
+                requestedSubdomain: {
+                    type: String,
+                    trim: true,
+                    lowercase: true,
+                    default: "",
+                },
+                status: {
+                    type: String,
+                    enum: ["none", "pending", "approved", "rejected"],
+                    default: "none",
+                },
+                requestedAt: {
+                    type: Date,
+                    default: null,
+                },
+                reviewedAt: {
+                    type: Date,
+                    default: null,
+                },
+                reviewedBy: {
+                    type: mongoose.Schema.Types.ObjectId,
+                    ref: "User",
+                    default: null,
+                },
+                rejectionReason: {
+                    type: String,
+                    trim: true,
+                    default: "",
+                    maxlength: 300,
+                },
+            },
             brandName: {
                 type: String,
                 trim: true,
@@ -157,6 +189,18 @@ userSchema.index(
         unique: true,
         partialFilterExpression: {
             "whiteLabel.subdomain": { $exists: true, $type: "string", $gt: "" },
+            role: "Reseller",
+        },
+    }
+);
+
+userSchema.index(
+    { "whiteLabel.subdomainRequest.requestedSubdomain": 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            "whiteLabel.subdomainRequest.status": "pending",
+            "whiteLabel.subdomainRequest.requestedSubdomain": { $exists: true, $type: "string", $gt: "" },
             role: "Reseller",
         },
     }

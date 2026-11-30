@@ -49,6 +49,41 @@ export async function removeResellerLogo() {
 }
 
 /**
+ * Reseller: Request a custom subdomain for Super Admin approval.
+ */
+export async function requestResellerSubdomain(subdomain) {
+    const response = await apiClient.post("/branding/reseller/subdomain-request", { subdomain });
+    return response.data;
+}
+
+/**
+ * Reseller: Withdraw a pending subdomain request.
+ */
+export async function cancelResellerSubdomainRequest() {
+    const response = await apiClient.delete("/branding/reseller/subdomain-request");
+    return response.data;
+}
+
+/**
+ * Super Admin: List reseller subdomain requests.
+ */
+export async function getSubdomainRequests(params) {
+    const response = await apiClient.get("/branding/subdomain-requests", { params });
+    return response.data;
+}
+
+/**
+ * Super Admin: Approve or reject a reseller's pending subdomain request.
+ */
+export async function reviewSubdomainRequest(resellerId, { decision, rejectionReason } = {}) {
+    const response = await apiClient.patch(`/branding/subdomain-requests/${resellerId}`, {
+        decision,
+        ...(rejectionReason ? { rejectionReason } : {}),
+    });
+    return response.data;
+}
+
+/**
  * Super Admin: Grant, revoke, or update expiry for white-label access on a Reseller.
  */
 export async function updateWhiteLabelAccess(resellerId, { enabled, expiresAt }) {

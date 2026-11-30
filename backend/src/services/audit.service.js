@@ -5,6 +5,10 @@ import { AuditEvent, AuditHead } from "../models/audit.model.js";
 import { creditTransactionOptions } from "../helpers/credit-amount.js";
 
 export const auditContext = new AsyncLocalStorage();
+export function isAuditConfigured() {
+    const key = process.env.AUDIT_SIGNING_KEY;
+    return Boolean(key && Buffer.byteLength(key) >= 32);
+}
 export function auditSigningKey() {
     const key = process.env.AUDIT_SIGNING_KEY;
     if (!key || Buffer.byteLength(key) < 32) throw new Error("AUDIT_SIGNING_KEY must contain at least 32 bytes");
@@ -31,7 +35,10 @@ export function auditHash(event, key = auditSigningKey()) {
 }
 export function validAuditHash(event, key) {
     if (!key) {
-        if (event.keyId === (process.env.AUDIT_KEY_ID || "v1")) key = auditSigningKey();
+        if (event.keyId === (process.env.AUDIT_KEY_ID || "v1")) {
+            if (!isAuditConfigured()) return false;
+            key = auditSigningKey();
+        }
         else {
             try { key = JSON.parse(process.env.AUDIT_VERIFY_KEYS_JSON || "{}")[event.keyId]; }
             catch { return false; }
@@ -46,6 +53,7 @@ export function requestMetadata(req) {
     return { id: req.auditRequestId, method: req.method, path: (req.originalUrl || req.url || "").split("?")[0], ip: req.ip || req.socket?.remoteAddress || null, userAgent: String(req.get?.("user-agent") || "").slice(0, 500) };
 }
 export async function appendAudit({ stream, action, data, actor }, session = null) {
+    if (!isAuditConfigured()) return null;
     if (!session) {
         const owned = await mongoose.startSession();
         try { return await owned.withTransaction(() => appendAudit({ stream, action, data, actor }, owned), creditTransactionOptions); }
@@ -66,6 +74,7 @@ export async function appendAudit({ stream, action, data, actor }, session = nul
     return record;
 }
 export async function auditModelChange(kind, before, after, session) {
+    if (!isAuditConfigured()) return null;
     const document = after || before;
     return appendAudit({ stream: `${kind}:${document._id}`, action: `${kind}.${!before ? "created" : !after ? "deleted" : "updated"}`, data: { before: before || null, after: after?.toObject ? after.toObject() : after || null } }, session);
 }
@@ -93,6 +102,10 @@ export function auditRequestContext(req, _res, next) {
 // Write intent before executing a mutation; persist its outcome before sending
 // the response. A crash leaves an explicit, inspectable unresolved intent.
 export async function auditAuthenticatedRequest(req, res, next) {
+    if (!isAuditConfigured()) {
+        if (req.auditRequestId) res.setHeader("X-Request-Id", req.auditRequestId);
+        return next();
+    }
     if (["GET", "HEAD", "OPTIONS"].includes(req.method) && !["Super Admin", "Reseller"].includes(req.user?.role)) return next();
     const stream = `request:${req.auditRequestId || randomUUID()}`;
     try {

@@ -20,7 +20,6 @@ import { FormError, QueryState } from "@/features/dashboard/components/shared";
 import { dateTime } from "@/lib/format";
 import {
   Sparkles,
-  Globe,
   Upload,
   Trash2,
   Check,
@@ -43,6 +42,7 @@ import {
   Sun,
   Moon,
 } from "lucide-react";
+import ResellerSubdomainRequestSection from "./ResellerSubdomainRequestSection";
 
 import "./reseller-branding.css";
 
@@ -172,10 +172,10 @@ export default function ResellerBrandingSettings() {
   const branding = query.data;
 
   const [form, setForm] = useState({
-    subdomain: "",
     brandName: "",
     colors: brandColors(),
   });
+  const [wantedSubdomain, setWantedSubdomain] = useState("");
   const [error, setError] = useState("");
   const [invalidColor, setInvalidColor] = useState(null);
   const { resolvedTheme } = useTheme();
@@ -200,11 +200,9 @@ export default function ResellerBrandingSettings() {
     if (
       !formBranding ||
       branding.brandName !== formBranding.brandName ||
-      branding.subdomain !== formBranding.subdomain ||
       Object.keys(savedColors).some(key => savedColors[key] !== previousColors[key])
     ) {
       setForm({
-        subdomain: branding.subdomain || "",
         brandName: branding.brandName || "",
         colors: savedColors,
       });
@@ -308,11 +306,6 @@ export default function ResellerBrandingSettings() {
       return;
     }
 
-    if (!isSuperAdmin && form.subdomain && !/^[a-z0-9](?:[a-z0-9-]{1,28}[a-z0-9])?$/i.test(form.subdomain)) {
-      setError("Subdomain must be 3-30 lowercase characters, numbers or hyphens.");
-      return;
-    }
-
     const palette = {};
     for (const key of Object.keys(BRAND_COLOR_FIELDS)) {
       const value = normalizeHex(colors[key]);
@@ -328,7 +321,6 @@ export default function ResellerBrandingSettings() {
     }
 
     saveMutation.mutate({
-      ...(!isSuperAdmin ? { subdomain: form.subdomain.trim().toLowerCase() } : {}),
       brandName: form.brandName.trim(),
       ...palette,
     });
@@ -415,7 +407,6 @@ export default function ResellerBrandingSettings() {
   const customizedColors = Object.values(colors).filter(Boolean).length;
   const savedColors = editableColors(branding);
   const hasChanges = form.brandName.trim() !== (branding.brandName || "") ||
-    (!isSuperAdmin && form.subdomain !== (branding.subdomain || "")) ||
     Object.keys(colors).some(key => normalizeHex(colors[key]).toLowerCase() !== savedColors[key].toLowerCase());
 
   function updateColor(key, value) {
@@ -428,7 +419,10 @@ export default function ResellerBrandingSettings() {
   }
 
   const platformDomain = "panel.ddsoftware.in";
-  const previewAddress = isSuperAdmin ? platformDomain : `${form.subdomain || "yourbrand"}.${platformDomain}`;
+  const pendingSubdomain = branding.subdomainRequest?.status === "pending" ? branding.subdomainRequest?.requestedSubdomain : "";
+  const previewAddress = isSuperAdmin
+    ? platformDomain
+    : `${pendingSubdomain || wantedSubdomain.trim() || branding.subdomain || "yourbrand"}.${platformDomain}`;
   const logoBusy = uploadingLogo || logoMutation.isPending || removeLogoMutation.isPending;
 
   return (
@@ -467,14 +461,13 @@ export default function ResellerBrandingSettings() {
               </div>
             </section>
             {!isSuperAdmin && (
-              <section className="branding-section" aria-labelledby="branding-address-heading">
-                <div className="branding-section-header"><span className="branding-section-icon"><Globe aria-hidden="true" /></span><div><h3 id="branding-address-heading">Workspace address</h3><p>Choose the subdomain your clients will recognize.</p></div></div>
-                <div className="branding-section-body"><div className="branding-field">
-                  <label htmlFor="reseller-subdomain">Subdomain</label>
-                  <div className="branding-address"><span>https://</span><Input id="reseller-subdomain" placeholder="yourbrand" value={form.subdomain} onChange={e => setForm({ ...form, subdomain: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, "") })} maxLength={30} className="font-mono text-sm focus-visible:ring-0 focus-visible:outline-none" aria-describedby="branding-address-help" /><span>.{platformDomain}</span></div>
-                  <p id="branding-address-help" className="branding-help">Use 3–30 lowercase letters, numbers or hyphens. The domain shown here is an example.</p>
-                </div></div>
-              </section>
+              <ResellerSubdomainRequestSection
+                branding={branding}
+                platformDomain={platformDomain}
+                wantedSubdomain={wantedSubdomain}
+                onWantedSubdomainChange={setWantedSubdomain}
+                onBrandingUpdated={setCustomBranding}
+              />
             )}
             <section className="branding-section branding-colors" aria-labelledby="branding-colors-heading">
               <div className="branding-section-header branding-colors-header">

@@ -62,6 +62,14 @@ function RoleCampaignReportRedirect() {
   return <Navigate to={`${base}/campaigns/${id}/report`} replace />;
 }
 
+function AuditLogRoute() {
+  const { user } = useAuth();
+  if (!user?.auditLogEnabled) {
+    return <Navigate to="/admin" replace />;
+  }
+  return <AdminAuditLog />;
+}
+
 function Dashboard() {
   const { user } = useAuth();
 
@@ -159,7 +167,7 @@ export const router = createBrowserRouter([
       { path: "contacts", element: <AdminContacts /> },
       { path: "reports", element: <Navigate to="/admin/campaigns?status=unreported" replace /> },
       // { path: "administrators", element: <Administrators /> },
-      { path: "audit", element: <AdminAuditLog /> },
+      { path: "audit", element: <AuditLogRoute /> },
       { path: "reconciliation", element: <CreditReconciliation /> },
       { path: "resellers", element: <AdminAccounts key="resellers" role="Reseller" /> },
       { path: "users", element: <AdminAccounts key="users" role="User" /> },

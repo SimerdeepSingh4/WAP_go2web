@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { NotificationEvent } from "../models/notification.model.js";
 import { campaignPublicStatus } from "./campaign-visibility.js";
-import { auditModelChange } from "../services/audit.service.js";
+import { auditModelChange, isAuditConfigured } from "../services/audit.service.js";
 import { auditQueryHooks } from "./audit-query-hooks.js";
 import { creditTransactionOptions } from "./credit-amount.js";
 
@@ -83,7 +83,7 @@ export function notificationHooks(schema, kind) {
             this.$locals.notificationOwnedSession = session;
         }
         let previous;
-        const auditBefore = isNew ? null : await this.constructor.findById(this._id).session(this.$session()).lean();
+        const auditBefore = isNew || !isAuditConfigured() ? null : await this.constructor.findById(this._id).session(this.$session()).lean();
         if (!isNew && kind === "wallet") previous = await this.constructor.findById(this._id).select("balance isLocked").session(this.$session()).lean();
         if (!isNew && kind === "campaign" && changes.includes("publishedSpreadsheet")) {
             const before = await this.constructor.findById(this._id).select("publishedSpreadsheet.publishedAt").session(this.$session()).lean();

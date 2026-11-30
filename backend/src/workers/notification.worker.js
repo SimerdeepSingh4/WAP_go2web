@@ -9,8 +9,25 @@ import { getIO } from "../services/socket.service.js";
 import { deliverRechargeWhatsApp } from "../services/recharge-whatsapp.service.js";
 
 let timer, expiryTimer, running, expiryRunning, stopping = false;
+let vapidRejected = false;
+let lastVapidSignature = "";
 const retention = () => new Date(Date.now() + 7 * 86400000);
-export function pushConfigured() { return Boolean(process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY && process.env.VAPID_SUBJECT); }
+function vapidConfig() {
+    return {
+        publicKey: process.env.VAPID_PUBLIC_KEY?.trim() || "",
+        privateKey: process.env.VAPID_PRIVATE_KEY?.trim() || "",
+        subject: process.env.VAPID_SUBJECT?.trim() || "",
+    };
+}
+function vapidSignature({ publicKey, privateKey, subject }) {
+    return `${subject}\0${publicKey}\0${privateKey}`;
+}
+export function pushConfigured() {
+    const config = vapidConfig();
+    if (!config.publicKey || !config.privateKey || !config.subject) return false;
+    if (vapidRejected && vapidSignature(config) === lastVapidSignature) return false;
+    return true;
+}
 
 async function claim(model) {
     const now = new Date();
@@ -35,6 +52,7 @@ async function finish(model, job, state, error) {
 }
 
 export async function sendPush(job) {
+    if (!pushConfigured()) return "skipped";
     const subscription = await PushSubscription.findById(job.subscriptionId).select("+subscription").lean();
     const notification = await Notification.findById(job.notificationId).lean();
     if (!subscription || !notification || notification.archivedAt || notification.readAt || notification.expiresAt <= new Date()) return "skipped";
@@ -108,7 +126,18 @@ async function scanExpiry() {
 export async function startNotificationWorker() {
     stopping = false;
     await Promise.all([Notification, NotificationEvent, NotificationPreference, PushSubscription, PushDelivery].map((model) => model.init()));
-    if (pushConfigured()) webpush.setVapidDetails(process.env.VAPID_SUBJECT, process.env.VAPID_PUBLIC_KEY, process.env.VAPID_PRIVATE_KEY);
+    const vapid = vapidConfig();
+    if (vapid.publicKey && vapid.privateKey && vapid.subject) {
+        try {
+            webpush.setVapidDetails(vapid.subject, vapid.publicKey, vapid.privateKey);
+            vapidRejected = false;
+            lastVapidSignature = vapidSignature(vapid);
+        } catch (error) {
+            vapidRejected = true;
+            lastVapidSignature = vapidSignature(vapid);
+            console.warn("Web Push disabled: invalid VAPID configuration:", error.message);
+        }
+    }
     timer = setInterval(() => void processNotificationWork(), 1000);
     expiryTimer = setInterval(() => void scanExpiry(), 60000);
     timer.unref(); expiryTimer.unref();

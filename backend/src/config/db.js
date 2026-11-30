@@ -7,11 +7,13 @@ import CreditPurchase from "../models/credit-purchase.model.js";
 import CreditPurchaseRate from "../models/credit-purchase-rate.model.js";
 import NumberFilterRequest, { NumberFilterRowChunk } from "../models/number-filter-request.model.js";
 import { AuditEvent, AuditHead } from "../models/audit.model.js";
-import { auditSigningKey } from "../services/audit.service.js";
+import { isAuditConfigured } from "../services/audit.service.js";
 import { CreditCase, CreditRecovery, CreditCaseEvent, CreditRepairPlan, CreditRepair, CreditAuditJob, CreditAuditState, CreditBalanceResult } from "../models/credit-reconciliation.model.js";
 
 async function connectToDB(){
-    auditSigningKey();
+    if (!isAuditConfigured()) {
+        console.warn("AUDIT_SIGNING_KEY is not configured; tamper-evident audit logging is disabled.");
+    }
     await mongoose.connect(config.MONGO_URI);
     const usersCollection = mongoose.connection.collection("users");
     try {
@@ -28,6 +30,17 @@ async function connectToDB(){
                 unique: true,
                 partialFilterExpression: {
                     usernameLower: { $exists: true, $type: "string", $gt: "" },
+                },
+            }
+        );
+        await usersCollection.createIndex(
+            { "whiteLabel.subdomainRequest.requestedSubdomain": 1 },
+            {
+                unique: true,
+                partialFilterExpression: {
+                    "whiteLabel.subdomainRequest.status": "pending",
+                    "whiteLabel.subdomainRequest.requestedSubdomain": { $exists: true, $type: "string", $gt: "" },
+                    role: "Reseller",
                 },
             }
         );

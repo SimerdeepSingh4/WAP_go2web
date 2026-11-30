@@ -50,7 +50,7 @@ router.get("/", route(async (req, res) => {
 
 router.get("/preferences", route(async (req, res) => {
     const preference = await NotificationPreference.findOne({ userId: req.user._id }).lean();
-    res.json({ lowBalanceThreshold: preference?.lowBalanceThreshold ?? 100, pushCategories: preference?.pushCategories ?? notificationCategories, pushAvailable: pushConfigured(), publicKey: pushConfigured() ? process.env.VAPID_PUBLIC_KEY : null });
+    res.json({ lowBalanceThreshold: preference?.lowBalanceThreshold ?? 100, pushCategories: preference?.pushCategories ?? notificationCategories, pushAvailable: pushConfigured(), publicKey: pushConfigured() ? process.env.VAPID_PUBLIC_KEY?.trim() || null : null });
 }));
 
 router.use(blockInPreviewMode("Notification changes"));

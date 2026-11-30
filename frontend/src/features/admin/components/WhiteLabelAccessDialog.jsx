@@ -76,7 +76,10 @@ export default function WhiteLabelAccessDialog({ open, onClose, account, onSucce
             <div className="access-expiry-preview" aria-live="polite"><span>{duration === "keep" ? "Current expiry" : "New expiry"}</span><strong>{preview ? preview.expiresAt ? dateTime(preview.expiresAt) : "No expiry" : "Choose a duration"}</strong></div>
             <p className="access-action-note">Custom branding stays available until access expires or is disabled.</p>
           </>}
-          {current.subdomain && <div className="access-subdomain"><span>Configured subdomain</span><strong>{current.subdomain}</strong></div>}
+          {current.subdomain && <div className="access-subdomain"><span>Configured subdomain</span><strong>{current.subdomain}.panel.ddsoftware.in</strong></div>}
+          {current.subdomainRequest?.status === "pending" && current.subdomainRequest?.requestedSubdomain && (
+            <div className="access-subdomain"><span>Requested subdomain (pending approval)</span><strong>{current.subdomainRequest.requestedSubdomain}.panel.ddsoftware.in</strong></div>
+          )}
           <FormError message={error || mutation.error?.message} />
         </div>
         <div className="access-action-footer">

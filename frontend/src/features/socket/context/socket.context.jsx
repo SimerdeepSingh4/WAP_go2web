@@ -124,11 +124,12 @@ export const SocketProvider = ({ children }) => {
             queryClient.invalidateQueries({ queryKey: ["admin"] });
             queryClient.invalidateQueries({ queryKey: ["reseller"] });
         });
-        for (const event of ["WHITE_LABEL_BRANDING_UPDATED", "WHITE_LABEL_ACCESS_UPDATED"]) {
+        for (const event of ["WHITE_LABEL_BRANDING_UPDATED", "WHITE_LABEL_ACCESS_UPDATED", "SUBDOMAIN_REQUEST_UPDATED"]) {
             socket.on(event, () => {
                 queryClient.invalidateQueries({ queryKey: ["authUser"] });
                 queryClient.invalidateQueries({ queryKey: ["resellerBranding"] });
                 queryClient.invalidateQueries({ queryKey: ["subdomain-branding"] });
+                queryClient.invalidateQueries({ queryKey: ["admin"] });
             });
         }
         socket.on("ACCOUNT_ACCESS_CHANGED", (access) => {

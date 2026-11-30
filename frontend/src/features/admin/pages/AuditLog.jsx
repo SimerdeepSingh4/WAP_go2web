@@ -1,7 +1,8 @@
-import { useSearchParams } from "react-router";
+import { Navigate, useSearchParams } from "react-router";
 import { Search, ChevronRight, Eye } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { useAuth } from "@/features/auth/hooks/useAuth";
 import { PageHeading, QueryState, DataTable, FilterSelect } from "../../dashboard/components/shared";
 import { useAdminQuery } from "../hooks/useAdmin";
 import { dateTime } from "../../../lib/format";
@@ -9,13 +10,16 @@ import { actionLabel, affectedRecord } from "../lib/auditFormat";
 import AuditEventDetail from "../components/AuditEventDetail";
 
 export default function AuditLog() {
+  const { user } = useAuth();
+  const auditLogEnabled = Boolean(user?.auditLogEnabled);
   const [params, setParams] = useSearchParams();
   const search = params.get("search") || "", scope = params.get("scope") || "changes", before = params.get("before") || "";
-  const query = useAdminQuery("audit", { search, scope, ...(before ? { before } : {}), limit: 50 });
+  const query = useAdminQuery("audit", { search, scope, ...(before ? { before } : {}), limit: 50 }, auditLogEnabled);
   const items = query.data?.items || [];
   const selected = items.find((item) => item._id === params.get("event"));
   const verifyStream = params.get("verify") || "";
-  const verification = useAdminQuery("auditVerify", { stream: selected?.stream }, Boolean(selected && verifyStream === selected.stream));
+  const verification = useAdminQuery("auditVerify", { stream: selected?.stream }, auditLogEnabled && Boolean(selected && verifyStream === selected.stream));
+  if (!auditLogEnabled) return <Navigate to="/admin" replace />;
   function update(changes) {
     setParams((old) => {
       const next = new URLSearchParams(old);

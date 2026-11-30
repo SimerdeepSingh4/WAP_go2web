@@ -5,6 +5,10 @@ import {
     updateResellerBranding,
     uploadResellerLogo,
     removeResellerLogo,
+    requestResellerSubdomain,
+    cancelResellerSubdomainRequest,
+    getSubdomainRequests,
+    reviewSubdomainRequest,
 } from "../controllers/branding.controller.js";
 import { protect, authorizeRoles } from "../middlewares/auth.middleware.js";
 import { uploadBrandingLogo } from "../middlewares/upload.middleware.js";
@@ -42,6 +46,34 @@ brandingRouter.delete(
     protect,
     authorizeRoles("Reseller", "Super Admin"),
     removeResellerLogo
+);
+
+brandingRouter.post(
+    "/reseller/subdomain-request",
+    protect,
+    authorizeRoles("Reseller"),
+    requestResellerSubdomain
+);
+
+brandingRouter.delete(
+    "/reseller/subdomain-request",
+    protect,
+    authorizeRoles("Reseller"),
+    cancelResellerSubdomainRequest
+);
+
+brandingRouter.get(
+    "/subdomain-requests",
+    protect,
+    authorizeRoles("Super Admin"),
+    getSubdomainRequests
+);
+
+brandingRouter.patch(
+    "/subdomain-requests/:resellerId",
+    protect,
+    authorizeRoles("Super Admin"),
+    reviewSubdomainRequest
 );
 
 export default brandingRouter;

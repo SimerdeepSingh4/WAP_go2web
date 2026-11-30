@@ -155,7 +155,8 @@ export default function DashboardLayout({ role }) {
     showReadOnlyNotice();
   }
   const base = rolePaths[role];
-  const items = navigation[role];
+  const auditLogEnabled = Boolean(user?.auditLogEnabled);
+  const items = (navigation[role] || []).filter(([, path]) => path !== "/audit" || auditLogEnabled);
   const isSupportPage = pathname.startsWith(`${base}/support`);
 
   // Keep a manager's data out of a workspace labelled for another role.

@@ -8,7 +8,7 @@ import CreditPurchase from "../models/credit-purchase.model.js";
 import NumberFilterRequest from "../models/number-filter-request.model.js";
 import { AuditEvent, AuditHead } from "../models/audit.model.js";
 import { CreditRecovery, CreditCaseEvent } from "../models/credit-reconciliation.model.js";
-import { canonical, validAuditHash } from "./audit.service.js";
+import { canonical, isAuditConfigured, validAuditHash } from "./audit.service.js";
 import { creditMinor } from "../helpers/credit-amount.js";
 import { recoveryReferenceKey } from "../helpers/credit-recovery-reference.js";
 import { categoryBalances, CAMPAIGN_CREDITS, CREDIT_BUCKETS, CREDIT_CATEGORIES, NUMBER_FILTERING_CREDITS, validCategoryBalance } from "../helpers/credit-categories.js";
@@ -146,6 +146,7 @@ export async function inspectCreditAccount(userId, session, options = {}) {
     const concerns = [];
     async function signedCaseEvent(event) {
         if (!event) return false;
+        if (!isAuditConfigured() && event.auditSequence == null && event.auditHash == null) return true;
         const signed = await AuditEvent.findOne({ stream: `reconciliation:${userId}`, sequence: event.auditSequence, hash: event.auditHash }).session(session).lean();
         return Boolean(signed && validAuditHash(signed) && signed.data?.eventDigest === evidenceHash({ userId: String(userId), action: event.action, actor: event.actor, details: event.details }));
     }

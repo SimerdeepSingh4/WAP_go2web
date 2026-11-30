@@ -1,10 +1,20 @@
 import { Router } from "express";
 import { protect, authorizeRoles, blockInPreviewMode } from "../middlewares/auth.middleware.js";
 import { AuditEvent } from "../models/audit.model.js";
-import { verifyAuditStream } from "../services/audit.service.js";
+import { isAuditConfigured, verifyAuditStream } from "../services/audit.service.js";
 
 const router = Router();
 router.use(protect, authorizeRoles("Super Admin"), blockInPreviewMode("Audit access"));
+router.use((_req, res, next) => {
+    if (!isAuditConfigured()) {
+        return res.status(404).json({
+            success: false,
+            code: "AUDIT_DISABLED",
+            message: "Activity log is unavailable because audit signing is not configured.",
+        });
+    }
+    return next();
+});
 router.get("/audit", async (req, res, next) => {
     try {
         const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 50)));
