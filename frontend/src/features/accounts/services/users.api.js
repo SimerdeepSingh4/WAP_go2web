@@ -12,6 +12,17 @@ export async function fetchUserById(id) {
     return response.data;
 }
 
+export async function checkUsernameAvailability(username, { excludeId, signal } = {}) {
+    const response = await apiClient.get("/users/check-username", {
+        params: {
+            username: String(username ?? "").trim(),
+            ...(excludeId ? { excludeId } : {}),
+        },
+        signal,
+    });
+    return response.data;
+}
+
 export async function createClientUser(userData) {
     const response = await apiClient.post("/users", userData);
     return response.data;

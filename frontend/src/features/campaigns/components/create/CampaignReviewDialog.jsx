@@ -25,7 +25,6 @@ export default function CampaignReviewDialog({
   scheduledTime,
   totalMediaCount,
   mediaName,
-  duplicatesCount = 0,
   error,
   onSubmit,
 }) {
@@ -48,8 +47,7 @@ export default function CampaignReviewDialog({
 
           <section className="campaign-review-summary" aria-label="Recipients and Campaign Credits">
             <dl className="campaign-review-totals">
-              <div><dt>Submitted rows</dt><dd>{number(totalRecipients)}
-                {duplicatesCount > 0 && <p>{number(duplicatesCount)} {duplicatesCount === 1 ? "duplicate" : "duplicates"} included</p>}</dd>
+              <div><dt>Submitted rows</dt><dd>{number(totalRecipients)}</dd>
               </div>
               <div><dt>Required Campaign Credits</dt><dd>{number(estimatedCost)} <span>credits</span>
                 <p>1 credit per submitted row</p></dd>

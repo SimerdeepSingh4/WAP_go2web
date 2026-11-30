@@ -21,6 +21,16 @@ async function connectToDB(){
             if (existing) await usersCollection.dropIndex(indexName);
         }
         await usersCollection.createIndex({ email: 1 });
+        await usersCollection.createIndex({ username: 1 });
+        await usersCollection.createIndex(
+            { usernameLower: 1 },
+            {
+                unique: true,
+                partialFilterExpression: {
+                    usernameLower: { $exists: true, $type: "string", $gt: "" },
+                },
+            }
+        );
     } catch (error) {
         if (error?.codeName !== "NamespaceNotFound" && error?.codeName !== "IndexNotFound") {
             console.warn("Could not update users indexes:", error.message);

@@ -11,6 +11,12 @@ const userSchema = new mongoose.Schema(
             required: [true, "Username is required"],
             trim:true,
         },
+        usernameLower: {
+            type: String,
+            trim: true,
+            lowercase: true,
+            select: false,
+        },
         email: {
             type: String,
             required: [true, "Email is required"],
@@ -149,7 +155,6 @@ userSchema.index(
     { "whiteLabel.subdomain": 1 },
     {
         unique: true,
-        sparse: true,
         partialFilterExpression: {
             "whiteLabel.subdomain": { $exists: true, $type: "string", $gt: "" },
             role: "Reseller",
@@ -157,7 +162,21 @@ userSchema.index(
     }
 );
 
+userSchema.index(
+    { usernameLower: 1 },
+    {
+        unique: true,
+        partialFilterExpression: {
+            usernameLower: { $exists: true, $type: "string", $gt: "" },
+        },
+    }
+);
+
 userSchema.pre("save", async function () {
+    if (this.username && (this.isNew || this.isModified("username"))) {
+        this.username = String(this.username).trim();
+        this.usernameLower = this.username.toLowerCase();
+    }
     if (!this.isModified("password")) {
         return;
     }

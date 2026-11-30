@@ -1,4 +1,4 @@
-import { Users, Upload, CheckCircle2, Copy as CopyIcon, X } from "lucide-react";
+import { Users, Upload, CheckCircle2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -10,7 +10,6 @@ export default function CampaignRecipientsInput({
   title = "Recipients",
   description = "Enter numbers with 10 to 12 digits, one per line, or upload a CSV or TXT file in the same format.",
   dataTour = "create-recipients",
-  duplicatesLabel = "duplicates removed",
   required = true,
   readOnly = false,
   fileInputRef,
@@ -24,7 +23,6 @@ export default function CampaignRecipientsInput({
   onDrop,
   onReadFile,
   totalRecipients,
-  duplicatesCount,
   invalidCount,
   invalidEntries = [],
   inputError,
@@ -106,12 +104,6 @@ export default function CampaignRecipientsInput({
             <CheckCircle2 className="size-3.5" />
             {number(totalRecipients)} valid
           </span>
-          {duplicatesCount > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-stone-100 text-stone-700 dark:bg-stone-900/50 dark:text-stone-300 text-xs font-medium border border-stone-300 dark:border-stone-700">
-              <CopyIcon className="size-3.5" />
-              {number(duplicatesCount)} {duplicatesLabel}
-            </span>
-          )}
           {invalidCount > 0 && (
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-red-50 text-red-700 dark:bg-red-950/40 dark:text-red-300 text-xs font-medium border border-red-200 dark:border-red-800">
               <X className="size-3.5" />

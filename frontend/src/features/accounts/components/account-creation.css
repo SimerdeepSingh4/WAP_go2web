@@ -35,6 +35,18 @@
 .account-create-footer > div { display:flex; flex-shrink:0; gap:8px; }
 .account-create-footer [data-slot="button"] { min-height:42px; }
 .account-create-body > [role="alert"] { margin-top:16px; }
+.username-availability-row { display:flex; align-items:center; gap:6px; margin-top:6px; font-size:11px; line-height:1.4; }
+.username-availability-checking { color:var(--muted-foreground); }
+.username-availability-ok { color:#059669; font-weight:500; }
+:is(.dark) .username-availability-ok { color:#34d399; }
+.username-availability-taken { display:grid; gap:6px; margin-top:6px; }
+.username-availability-error { font-size:12px; line-height:1.4; color:var(--destructive); }
+.username-suggestions { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 10px; border:1px solid var(--border); border-radius:8px; background:color-mix(in srgb,var(--muted) 55%,transparent); }
+.username-suggestions-label { font-size:11px; font-weight:500; color:var(--muted-foreground); }
+.username-suggestions-list { display:flex; flex-wrap:wrap; gap:6px; }
+.username-suggestion-chip { display:inline-flex; align-items:center; padding:3px 9px; border:1px solid color-mix(in srgb,var(--primary) 35%,var(--border)); border-radius:999px; background:var(--background); color:var(--foreground); font-size:11px; font-weight:500; line-height:1.4; cursor:pointer; transition:background-color .15s,border-color .15s,color .15s; }
+.username-suggestion-chip:hover { border-color:var(--primary); background:color-mix(in srgb,var(--primary) 10%,var(--background)); color:var(--primary); }
+.username-suggestion-chip:focus-visible { outline:2px solid var(--ring); outline-offset:1px; }
 @media(max-width:600px) {
  .account-create-dialog[data-slot="dialog-content"] { max-width:calc(100vw - 24px); max-height:92svh; border-radius:14px; }
  .account-create-dialog [data-slot="dialog-header"] { padding:20px 48px 18px 20px; }

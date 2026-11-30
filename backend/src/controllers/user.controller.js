@@ -16,6 +16,41 @@ import { categoryBalances, CREDIT_CATEGORIES, validCategoryBalance } from "../he
 import { isPurchaseRate } from "../helpers/credit-purchase-price.js";
 import { runCreditTransaction } from "../helpers/credit-operation.js";
 import { createUserWithWallet } from "../helpers/user-account.helper.js";
+import { checkUsernameAvailability, MAX_USERNAME_LENGTH, suggestAvailableUsernames } from "../helpers/username-availability.helper.js";
+
+function respondUsernameTaken(res, username, suggestions = [], message) {
+    return res.status(409).json({
+        success: false,
+        code: "USERNAME_TAKEN",
+        available: false,
+        message: message || `Username "${username}" is already taken.`,
+        suggestions,
+    });
+}
+
+function isDuplicateUsernameError(error) {
+    return error?.code === 11000 && Boolean(
+        error?.keyPattern?.usernameLower ||
+        error?.keyPattern?.username ||
+        /usernameLower|username_1/i.test(String(error?.message || ""))
+    );
+}
+
+/**
+ * GET /api/users/check-username?username=...&excludeId=...
+ * Checks case-insensitive username availability and returns available suggestions when taken.
+ */
+export async function checkUsername(req, res) {
+    try {
+        const result = await checkUsernameAvailability(req.query?.username, {
+            excludeId: req.query?.excludeId,
+        });
+        return res.status(200).json({ success: true, ...result });
+    } catch (error) {
+        console.error("CheckUsername error:", error);
+        return res.status(500).json({ success: false, message: "Failed to verify username availability." });
+    }
+}
 
 /**
  * Get all users accessible by current user:
@@ -343,6 +378,17 @@ export async function createUser(req, res) {
                 success: false,
             });
         }
+        if (username.length > MAX_USERNAME_LENGTH) {
+            return res.status(400).json({
+                message: `Username must be at most ${MAX_USERNAME_LENGTH} characters`,
+                success: false,
+            });
+        }
+
+        const usernameCheck = await checkUsernameAvailability(username);
+        if (!usernameCheck.available) {
+            return respondUsernameTaken(res, usernameCheck.username, usernameCheck.suggestions, usernameCheck.message);
+        }
 
         let assignedReseller = null;
         let assignedRole = "User";
@@ -470,6 +516,11 @@ export async function createUser(req, res) {
             },
         });
     } catch (error) {
+        if (isDuplicateUsernameError(error)) {
+            const normalizedUsername = String(req.body?.username || "").trim();
+            const suggestions = await suggestAvailableUsernames(normalizedUsername).catch(() => []);
+            return respondUsernameTaken(res, normalizedUsername, suggestions);
+        }
         if (error?.code === 11000) {
             return res.status(400).json({
                 message: error?.keyPattern?.["whiteLabel.subdomain"]
@@ -763,10 +814,16 @@ export async function updateManagedUserProfile(req, res) {
 
         if (username !== undefined) {
             const normalizedUsername = String(username).trim();
-            if (!normalizedUsername || normalizedUsername.length > 100) {
-                return res.status(400).json({ message: "Name must be between 1 and 100 characters.", success: false });
+            if (!normalizedUsername || normalizedUsername.length > MAX_USERNAME_LENGTH) {
+                return res.status(400).json({ message: `Name must be between 1 and ${MAX_USERNAME_LENGTH} characters.`, success: false });
             }
-            updates.username = normalizedUsername;
+            if (normalizedUsername !== targetUser.username) {
+                const usernameCheck = await checkUsernameAvailability(normalizedUsername, { excludeId: targetUser._id });
+                if (!usernameCheck.available) {
+                    return respondUsernameTaken(res, usernameCheck.username, usernameCheck.suggestions, usernameCheck.message);
+                }
+                updates.username = normalizedUsername;
+            }
         }
 
         if (email !== undefined) {
@@ -831,6 +888,11 @@ export async function updateManagedUserProfile(req, res) {
             },
         });
     } catch (error) {
+        if (isDuplicateUsernameError(error)) {
+            const normalizedUsername = String(req.body?.username || "").trim();
+            const suggestions = await suggestAvailableUsernames(normalizedUsername, { excludeId: req.params?.id }).catch(() => []);
+            return respondUsernameTaken(res, normalizedUsername, suggestions);
+        }
         console.error("UpdateManagedUserProfile error:", error);
         return res.status(500).json({ message: "Failed to update user account", success: false });
     }
@@ -1221,10 +1283,16 @@ export async function updateUser(req, res) {
         // 1. Update username
         if (username !== undefined && username !== null) {
             const trimmed = String(username).trim();
-            if (!trimmed) {
-                return res.status(400).json({ message: "Username cannot be empty", success: false });
+            if (!trimmed || trimmed.length > MAX_USERNAME_LENGTH) {
+                return res.status(400).json({ message: trimmed ? `Username must be at most ${MAX_USERNAME_LENGTH} characters` : "Username cannot be empty", success: false });
             }
-            targetUser.username = trimmed;
+            if (trimmed !== targetUser.username) {
+                const usernameCheck = await checkUsernameAvailability(trimmed, { excludeId: targetUser._id });
+                if (!usernameCheck.available) {
+                    return respondUsernameTaken(res, usernameCheck.username, usernameCheck.suggestions, usernameCheck.message);
+                }
+                targetUser.username = trimmed;
+            }
         }
 
         // 2. Update email
@@ -1367,6 +1435,11 @@ export async function updateUser(req, res) {
             },
         });
     } catch (error) {
+        if (isDuplicateUsernameError(error)) {
+            const normalizedUsername = String(req.body?.username || "").trim();
+            const suggestions = await suggestAvailableUsernames(normalizedUsername, { excludeId: req.params?.id }).catch(() => []);
+            return respondUsernameTaken(res, normalizedUsername, suggestions);
+        }
         console.error("UpdateUser error:", error);
         return res.status(500).json({ message: "Failed to update account", success: false });
     }

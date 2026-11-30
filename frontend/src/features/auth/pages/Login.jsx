@@ -23,15 +23,15 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
   const { branding } = useBranding();
   const panelName = propPanelName || branding.brandName || DEFAULT_BRANDING.brandName;
   const brandLogo = branding.logoUrl || DEFAULT_BRANDING.logoUrl;
-  const [identifier, setIdentifier] = useState("");
+  const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const errorRef = useRef(null);
-  const identifierRef = useRef(null);
+  const usernameRef = useRef(null);
 
   const [isForgotPassword, setIsForgotPassword] = useState(false);
-  const [forgotIdentifier, setForgotIdentifier] = useState("");
+  const [forgotUsername, setForgotUsername] = useState("");
   const [forgotLoading, setForgotLoading] = useState(false);
   const [forgotSent, setForgotSent] = useState(false);
   const [forgotMsg, setForgotMsg] = useState("");
@@ -47,12 +47,12 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
     setIsForgotPassword(false);
     setForgotSent(false);
     setForgotError("");
-    requestAnimationFrame(() => identifierRef.current?.focus());
+    requestAnimationFrame(() => usernameRef.current?.focus());
   }
 
   async function handleForgotSubmit(e) {
     e.preventDefault();
-    const query = forgotIdentifier.trim();
+    const query = forgotUsername.trim();
     if (!query) return;
 
     setForgotLoading(true);
@@ -62,7 +62,7 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
       setForgotSent(true);
       setForgotMsg(
         res?.message ||
-          "If an account with that email or username exists, a password reset notification has been sent."
+          "If an account with that username exists, a password reset notification has been sent."
       );
     } catch (err) {
       setForgotError(
@@ -83,7 +83,7 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
 
     try {
       const data = await login({
-        identifier: identifier.trim(),
+        username: username.trim(),
         password,
       });
 
@@ -139,7 +139,7 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
             ) : (
               <>
                 <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
-                  Enter your email or username to request a password reset.
+                  Enter your username to request a password reset.
                 </p>
 
                 <form onSubmit={handleForgotSubmit} aria-busy={forgotLoading} className="mt-7 space-y-5">
@@ -150,20 +150,20 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
                   )}
 
                   <div>
-                    <label htmlFor="forgot-identifier" className={labelClasses}>
-                      Email or username
+                    <label htmlFor="forgot-username" className={labelClasses}>
+                      Username
                     </label>
                     <input
-                      id="forgot-identifier"
-                      name="forgot-identifier"
+                      id="forgot-username"
+                      name="forgot-username"
                       type="text"
                       autoComplete="username"
                       autoCapitalize="none"
                       spellCheck={false}
                       autoFocus
                       required
-                      value={forgotIdentifier}
-                      onChange={(event) => setForgotIdentifier(event.target.value)}
+                      value={forgotUsername}
+                      onChange={(event) => setForgotUsername(event.target.value)}
                       disabled={forgotLoading}
                       className={inputClasses}
                     />
@@ -171,7 +171,7 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
 
                   <button
                     type="submit"
-                    disabled={forgotLoading || !forgotIdentifier.trim()}
+                    disabled={forgotLoading || !forgotUsername.trim()}
                     className={primaryButtonClasses}
                   >
                     <span role="status">
@@ -216,19 +216,19 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
               )}
 
               <div>
-                <label htmlFor="identifier" className={labelClasses}>
-                  Email or username
+                <label htmlFor="username" className={labelClasses}>
+                  Username
                 </label>
                 <input
-                  ref={identifierRef}
-                  id="identifier"
-                  name="identifier"
+                  ref={usernameRef}
+                  id="username"
+                  name="username"
                   type="text"
                   autoComplete="username"
                   autoCapitalize="none"
                   spellCheck={false}
-                  value={identifier}
-                  onChange={(event) => setIdentifier(event.target.value)}
+                  value={username}
+                  onChange={(event) => setUsername(event.target.value)}
                   required
                   disabled={isLoggingIn}
                   aria-describedby={errorMsg ? "login-error" : undefined}
@@ -245,7 +245,7 @@ export default function LoginPage({ onLogin, panelName: propPanelName }) {
                     type="button"
                     onClick={() => {
                       setIsForgotPassword(true);
-                      setForgotIdentifier(identifier.trim());
+                      setForgotUsername(username.trim());
                       setForgotSent(false);
                       setForgotMsg("");
                       setForgotError("");

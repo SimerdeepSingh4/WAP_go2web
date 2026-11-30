@@ -16,21 +16,12 @@ export async function register(username, email, password) {
 }
 
 export async function login(credentials, password) {
-    let payload;
-    if (typeof credentials === "string") {
-        payload = {
-            email: credentials,
-            username: credentials,
-            password,
+    const payload = typeof credentials === "string"
+        ? { username: credentials.trim(), password }
+        : {
+            username: String(credentials?.username ?? "").trim(),
+            password: credentials?.password,
         };
-    } else {
-        const identifier = credentials.email || credentials.username || credentials.identifier;
-        payload = {
-            email: identifier,
-            username: identifier,
-            password: credentials.password,
-        };
-    }
 
     const response = await runSessionControl(() => apiClient.post("/auth/login", payload, { sessionControl: true }));
     return response.data;
@@ -85,7 +76,9 @@ export async function removeProfileImage() {
     const response = await apiClient.delete("/users/me/dp-image");
     return response.data;
 }
-export async function forgotPassword(identifier) {
-    const response = await apiClient.post("/auth/forgot-password", { identifier });
+export async function forgotPassword(username) {
+    const response = await apiClient.post("/auth/forgot-password", {
+        username: String(username ?? "").trim(),
+    });
     return response.data;
 }
