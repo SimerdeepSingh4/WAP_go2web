@@ -92,7 +92,7 @@ export default function Breadcrumbs({ base }) {
     items = [
       { label: "Campaigns", to: `${base}/campaigns` },
       { label: campaignTitle, to: `${base}/campaigns/${campaignId}` },
-      { label: "Create Report", isCurrent: true },
+      { label: "Report Editor", isCurrent: true },
     ];
     parentPath = `${base}/campaigns/${campaignId}`;
     parentLabel = campaignTitle || "Campaign";

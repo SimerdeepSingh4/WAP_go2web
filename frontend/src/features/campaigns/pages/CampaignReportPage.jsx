@@ -337,7 +337,7 @@ export default function CampaignReportPage() {
 
   if (isReportPublished) {
     return campaign.publishedSpreadsheet.status === "failed" || campaign.status === "failed" ? (
-      <FailedCampaignReport campaign={campaign} base={base} />
+      <FailedCampaignReport campaign={campaign} base={base} isAdmin={isAdmin} />
     ) : (
       <PublishedSpreadsheetReport campaign={campaign} base={base} isAdmin={isAdmin} />
     );

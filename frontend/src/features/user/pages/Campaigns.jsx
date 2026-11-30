@@ -13,7 +13,7 @@ import { dateTime, number, statusLabels, published } from "@/lib/format";
 import ReadOnlyCampaignDetail from "@/features/campaigns/components/detail/ReadOnlyCampaignDetail";
 
 function campaignResult(c) {
-  return published(c) ? <Link className="font-medium text-primary-text underline underline-offset-4" to={`/user/campaigns/${c._id}/report`}>View report</Link> : "Awaiting report";
+  return published(c) ? <Link className="font-medium text-primary-text underline underline-offset-4" to={`/user/campaigns/${c._id}/report`}>{c.status === "failed" ? "View failure report" : "View report"}</Link> : "Awaiting report";
 }
 
 export default function Campaigns() {
@@ -61,7 +61,7 @@ export default function Campaigns() {
               name={c.campaignTitle}
               actions={[
                 { label: "View Campaign", icon: Eye, to: `/user/campaigns/${c._id}` },
-                { label: "View Report", icon: FileText, to: `/user/campaigns/${c._id}/report` },
+                ...(published(c) ? [{ label: c.status === "failed" ? "View Failure Report" : "View Report", icon: FileText, to: `/user/campaigns/${c._id}/report` }] : []),
                 { label: "Delete Campaign", icon: Trash2, destructive: true, onClick: () => setCampaignToDelete(c) },
               ]}
             />

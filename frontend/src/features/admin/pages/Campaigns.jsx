@@ -5,7 +5,7 @@ import { motion, useReducedMotion } from "motion/react";
 import { useSearchParams, Link } from "react-router";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Popover } from "@base-ui/react/popover";
-import { MoreHorizontal, Eye, FileText, CalendarDays, Trash2, Download, Image as ImageIcon, Video, MessageSquare, Users, CheckCircle2, Clock, X, Loader2 } from "lucide-react";
+import { MoreHorizontal, Eye, FileText, FilePlus2, Pencil, CalendarDays, Trash2, Download, Image as ImageIcon, Video, MessageSquare, Users, CheckCircle2, Clock, X, Loader2 } from "lucide-react";
 import CampaignDeleteDialog from "@/features/campaigns/components/CampaignDeleteDialog";
 import { useAdminMutation, useAdminQuery } from "../hooks/useAdmin";
 import { adminActions } from "../services/admin.api.js";
@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import CampaignFilterCalendar from "../components/CampaignFilterCalendar";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from "@/components/ui/dropdown-menu";
 import { PageHeading, QueryState, DataTable, StatusBadge, ClearFiltersButton } from "../../dashboard/components/shared";
-import { number, dateTime, ownerName, needsReport, published, waiting, statusLabels } from "../../../lib/format";
+import { number, dateTime, ownerName, needsReport, published, hasReportDraft, waiting, statusLabels } from "../../../lib/format";
 import CampaignDetail from "../components/CampaignDetail";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 import { downloadProfileDp } from "@/features/campaigns/lib/downloadProfileDp";
@@ -361,7 +361,12 @@ export default function Campaigns({ reports = false }) {
         published(c) ? (
           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 dark:bg-emerald-950/40 dark:text-emerald-300 px-2 py-0.5 rounded-full border border-emerald-200 dark:border-emerald-800">
             <CheckCircle2 className="size-3" />
-            Published ({number(c.campaignSummary.delivered)})
+            {c.status === "failed" ? "Failure report" : `Published (${number(c.campaignSummary?.delivered ?? 0)})`}
+          </span>
+        ) : hasReportDraft(c) ? (
+          <span className="inline-flex items-center gap-1 text-xs font-medium text-amber-800 bg-amber-50 dark:bg-amber-950/40 dark:text-amber-300 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800">
+            <Pencil className="size-3" />
+            Draft saved
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-full border border-border/50">
@@ -385,39 +390,68 @@ export default function Campaigns({ reports = false }) {
             key: "delivered",
             label: "Delivered",
             className: "w-28 whitespace-nowrap",
-            render: (c) => (published(c) ? number(c.campaignSummary.delivered) : "—"),
+            render: (c) => (published(c) ? number(c.campaignSummary?.delivered ?? 0) : "—"),
           },
         ]),
     {
       key: "actions",
       label: <span className="sr-only">Actions</span>,
       className: "w-12 text-right",
-      render: (c) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon" aria-label={`Actions for ${c.campaignTitle}`} />}
-          >
-            <MoreHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}`} />}>
-              <Eye className="size-4 mr-2" />
-              View Campaign
-            </DropdownMenuItem>
-            <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}/report`} />}>
-              <FileText className="size-4 mr-2" />
-              View Report
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-destructive focus:text-destructive cursor-pointer"
-              onClick={() => setCampaignToDelete(c)}
+      render: (c) => {
+        const isPublished = published(c);
+        const isDraft = hasReportDraft(c);
+        const isFailed = c.status === "failed";
+        const createOrEditLabel = isDraft
+          ? (isFailed ? "Edit Failure Draft" : "Edit Draft Report")
+          : (isFailed ? "Create Failure Report" : "Create Report");
+        return (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon" aria-label={`Actions for ${c.campaignTitle}`} />}
             >
-              <Trash2 className="size-4 mr-2" />
-              Delete Campaign
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}`} />}>
+                <Eye className="size-4 mr-2" />
+                View Campaign
+              </DropdownMenuItem>
+              {isPublished ? (
+                <>
+                  <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}/report`} />}>
+                    <FileText className="size-4 mr-2" />
+                    {isFailed ? "View Failure Report" : "View Report"}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}/report/create`} />}>
+                    <Pencil className="size-4 mr-2" />
+                    {isFailed ? "Edit Failure Report" : "Edit Report"}
+                  </DropdownMenuItem>
+                </>
+              ) : (
+                <>
+                  <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}/report/create`} />}>
+                    {isDraft ? <Pencil className="size-4 mr-2" /> : <FilePlus2 className="size-4 mr-2" />}
+                    {createOrEditLabel}
+                  </DropdownMenuItem>
+                  {isDraft && (
+                    <DropdownMenuItem render={<Link to={`/admin/campaigns/${c._id}/report`} />}>
+                      <CheckCircle2 className="size-4 mr-2" />
+                      Review &amp; Publish
+                    </DropdownMenuItem>
+                  )}
+                </>
+              )}
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive cursor-pointer"
+                onClick={() => setCampaignToDelete(c)}
+              >
+                <Trash2 className="size-4 mr-2" />
+                Delete Campaign
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        );
+      },
     },
   ];
 

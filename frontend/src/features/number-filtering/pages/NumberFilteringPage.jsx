@@ -35,12 +35,17 @@ function RequestList({ base, admin, canRequest }) {
     {
       key: "actions",
       label: "Action",
-      render: row => (
-        <Button nativeButton={false} readOnlySafe={!admin} variant="outline" size="sm" render={<Link to={`${base}/number-filtering/${row.id}`} />}>
-          {admin ? "Review" : "View request"}
-          {admin ? <ArrowUpRight aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
-        </Button>
-      ),
+      render: row => {
+        const label = admin
+          ? (row.publishedAt ? "Edit report" : row.status === "CLOSED" ? "View request" : "Create report")
+          : (row.publishedAt ? "View report" : "View request");
+        return (
+          <Button nativeButton={false} readOnlySafe={!admin} variant="outline" size="sm" render={<Link to={`${base}/number-filtering/${row.id}`} />}>
+            {label}
+            {admin ? <ArrowUpRight aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+          </Button>
+        );
+      },
     },
   ];
   const items = list.data?.items || [];

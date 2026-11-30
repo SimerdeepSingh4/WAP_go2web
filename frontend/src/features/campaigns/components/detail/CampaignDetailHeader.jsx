@@ -4,8 +4,11 @@ import { Link, useNavigate } from "react-router";
 import { useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
-  ArrowLeft,
+  Eye,
   FileText,
+  FilePlus2,
+  Pencil,
+  CheckCircle2,
   ChevronDown,
   Check,
   Loader2,
@@ -37,7 +40,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuLabel,
 } from "@/components/ui/dropdown-menu";
-import { dateTime, number, ownerName, statusLabels } from "@/lib/format";
+import { dateTime, hasReportDraft, number, ownerName, published, statusLabels } from "@/lib/format";
 import { toast } from "@/components/ui/toast";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 
@@ -429,15 +432,72 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
                 </DropdownMenuContent>
               </DropdownMenu>
 
-              <Button
-                nativeButton={false}
-                render={<Link to={`${base}/campaigns/${id}/report/create`} />}
-                size="sm"
-                className="h-8 gap-1.5 text-xs"
-              >
-                <FileText className="size-3.5" />
-                Create report
-              </Button>
+              {(() => {
+                const isReportPublished = published(campaign);
+                const hasDraft = hasReportDraft(campaign);
+                const isFailed = campaign.status === "failed";
+                if (isReportPublished) {
+                  return (
+                    <>
+                      <Button
+                        nativeButton={false}
+                        render={<Link to={`${base}/campaigns/${id}/report`} />}
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-xs"
+                      >
+                        <Eye className="size-3.5" />
+                        {isFailed ? "View failure report" : "View report"}
+                      </Button>
+                      <Button
+                        nativeButton={false}
+                        render={<Link to={`${base}/campaigns/${id}/report/create`} />}
+                        size="sm"
+                        className="h-8 gap-1.5 text-xs"
+                      >
+                        <Pencil className="size-3.5" />
+                        {isFailed ? "Edit failure report" : "Edit report"}
+                      </Button>
+                    </>
+                  );
+                }
+                if (hasDraft) {
+                  return (
+                    <>
+                      <Button
+                        nativeButton={false}
+                        render={<Link to={`${base}/campaigns/${id}/report/create`} />}
+                        size="sm"
+                        variant="outline"
+                        className="h-8 gap-1.5 text-xs"
+                      >
+                        <Pencil className="size-3.5" />
+                        Edit draft
+                      </Button>
+                      <Button
+                        nativeButton={false}
+                        render={<Link to={`${base}/campaigns/${id}/report`} />}
+                        size="sm"
+                        className="h-8 gap-1.5 text-xs"
+                      >
+                        <CheckCircle2 className="size-3.5" />
+                        Review &amp; publish
+                      </Button>
+                    </>
+                  );
+                }
+                return (
+                  <Button
+                    nativeButton={false}
+                    render={<Link to={`${base}/campaigns/${id}/report/create`} />}
+                    size="sm"
+                    className="h-8 gap-1.5 text-xs"
+                  >
+                    <FilePlus2 className="size-3.5" />
+                    {isFailed ? "Create failure report" : "Create report"}
+                  </Button>
+                );
+              })()}
             </>
           ) : (
             <>
@@ -456,7 +516,7 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
                 <span>{displayStatusLabel}</span>
               </span>
 
-              {(campaign.publishedSpreadsheet?.publishedAt || campaign.recipientReport?.uploadedAt) && (
+              {published(campaign) && (
                 <Button
                   nativeButton={false}
                   render={<Link to={`${base}/campaigns/${id}/report`} />}
@@ -465,7 +525,7 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
                   className="h-8 gap-1.5 text-xs"
                 >
                   <FileText className="size-3.5" />
-                  View report
+                  {campaign.status === "failed" ? "View failure report" : "View report"}
                 </Button>
               )}
             </>

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import {
   MoreHorizontal,
+  Eye,
   FileText,
   Plus,
   Trash2,
@@ -195,7 +196,7 @@ export default function ResellerCampaigns({ reports = false }) {
         published(c) ? (
           <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200 dark:bg-emerald-950/40 dark:text-emerald-300 dark:border-emerald-800">
             <CheckCircle2 className="size-3" />
-            Published ({number(c.campaignSummary.delivered)})
+            {c.status === "failed" ? "Failure report" : `Published (${number(c.campaignSummary?.delivered ?? 0)})`}
           </span>
         ) : (
           <span className="inline-flex items-center gap-1 text-xs text-muted-foreground bg-muted/60 px-2 py-0.5 rounded-full border border-border/50">
@@ -222,7 +223,7 @@ export default function ResellerCampaigns({ reports = false }) {
             render: (c) =>
               published(c) ? (
                 <span className="tabular-nums font-semibold text-emerald-600">
-                  {number(c.campaignSummary.delivered)}
+                  {number(c.campaignSummary?.delivered ?? 0)}
                 </span>
               ) : (
                 "—"
@@ -233,28 +234,37 @@ export default function ResellerCampaigns({ reports = false }) {
       key: "actions",
       label: <span className="sr-only">Actions</span>,
       className: "w-12 text-right",
-      render: (c) => (
-        <DropdownMenu>
-          <DropdownMenuTrigger
-            render={<Button variant="ghost" size="icon" aria-label={`Actions for ${c.campaignTitle}`} />}
-          >
-            <MoreHorizontal />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem render={<Link to={`/reseller/campaigns/${c._id}/report`} />}>
-              <FileText className="size-4 mr-2" />
-              View Report
-            </DropdownMenuItem>
-            <DropdownMenuItem
-              className="text-destructive focus:text-destructive"
-              onClick={() => setCampaignToDelete(c)}
+      render: (c) => {
+        const isPublished = published(c);
+        return (
+          <DropdownMenu>
+            <DropdownMenuTrigger
+              render={<Button variant="ghost" size="icon" aria-label={`Actions for ${c.campaignTitle}`} />}
             >
-              <Trash2 className="size-4 mr-2" />
-              Delete Campaign
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ),
+              <MoreHorizontal />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-48">
+              <DropdownMenuItem render={<Link to={`/reseller/campaigns/${c._id}`} />}>
+                <Eye className="size-4 mr-2" />
+                View Campaign
+              </DropdownMenuItem>
+              {isPublished && (
+                <DropdownMenuItem render={<Link to={`/reseller/campaigns/${c._id}/report`} />}>
+                  <FileText className="size-4 mr-2" />
+                  {c.status === "failed" ? "View Failure Report" : "View Report"}
+                </DropdownMenuItem>
+              )}
+              <DropdownMenuItem
+                className="text-destructive focus:text-destructive"
+                onClick={() => setCampaignToDelete(c)}
+              >
+                <Trash2 className="size-4 mr-2" />
+                Delete Campaign
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        );
+      },
     },
   ];
 

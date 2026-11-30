@@ -40,8 +40,18 @@ export const statusLabels = {
   expired: "Expired",
 };
 export const waiting = (campaign) => ["pending", "scheduled"].includes(campaign.status);
-export const needsReport = (campaign) => ["completed", "sent", "stopped", "failed"].includes(campaign.status) && !campaign.campaignSummary?.reportedAt;
-export const published = (campaign) => Boolean(campaign.campaignSummary?.reportedAt);
+export const published = (campaign) => Boolean(
+  campaign?.publishedSpreadsheet?.publishedAt ||
+  campaign?.campaignSummary?.reportedAt ||
+  campaign?.recipientReport?.uploadedAt
+);
+export const hasReportDraft = (campaign) => !published(campaign) && Boolean(
+  campaign?.draftReportNotes ||
+  campaign?.customRecipientTabs?.length ||
+  Number(campaign?.spreadsheetRevision || 0) > 0 ||
+  campaign?.recipientEntries?.some((entry) => entry?.tabKey && entry.tabKey !== "delivered")
+);
+export const needsReport = (campaign) => ["completed", "sent", "stopped", "failed"].includes(campaign.status) && !published(campaign);
 
 export function validateReport(values, audience) {
   const entries = ["sent", "delivered", "read", "failed"];
