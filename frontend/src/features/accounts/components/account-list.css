@@ -227,6 +227,97 @@ html:not([data-branded="true"]) .account-profile-sheet {
   .portal-main .account-card-list .mobile-record-stat-label {
     color: color-mix(in srgb, var(--foreground) 68%, transparent);
   }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-highlights {
+    container-type: inline-size;
+    display: flex;
+    flex-wrap: nowrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    width: 100%;
+    gap: clamp(6px, 2cqi, 14px);
+    padding: 8px 10px;
+    overflow: hidden;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat:first-child {
+    flex: 0 0 auto;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat:last-child {
+    max-width: 40%;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-label {
+    font-size: clamp(9px, 2.9cqi, 10px);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val {
+    display: flex;
+    align-items: center;
+    min-width: 0;
+    min-height: 24px;
+    font-size: clamp(10px, 3.6cqi, 12px);
+    line-height: 1.25;
+    white-space: nowrap;
+    overflow: hidden;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val > :where(span, a, button) {
+    min-width: 0;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: inherit;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val .account-state-pill[data-slot="button"] {
+    min-height: 24px;
+    padding: 2px 7px;
+    gap: 4px;
+    font-size: clamp(10px, 3.5cqi, 11.5px);
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val .account-state-pill .account-state-dot {
+    width: 4px;
+    height: 4px;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val .account-state-pill > svg {
+    width: 10px;
+    height: 10px;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val [data-slot="badge"] {
+    height: auto;
+    min-height: 22px;
+    max-width: 100%;
+    min-width: 0;
+    padding: 2px 6px;
+    gap: 3px;
+    font-size: clamp(9.5px, 3.4cqi, 11.5px);
+    line-height: 1.2;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .portal-main .account-card-list:not(.account-list-table-resellers):not(.account-list-table-managed) .mobile-record-stat-val [data-slot="badge"] > svg {
+    width: 10px;
+    height: 10px;
+    flex-shrink: 0;
+  }
 }
 
 @media(min-width:980px) {
