@@ -165,3 +165,56 @@ test("WebSockets use the same cookie account and a socket closes when that brows
         assert.equal(socket.connected, false);
     } finally { socket.disconnect(); }
 });
+
+test("login and /sessions enforce platformSettings maxAllowedDevices (5, 2) and deviceEvictionStrategy (fifo/block)", async () => {
+    const { default: PlatformSettings } = await import("../models/platformSettings.model.js");
+    const targetUser = accounts.User._id;
+    try {
+        await Session.deleteMany({ userId: targetUser });
+        await PlatformSettings.findOneAndUpdate(
+            { _id: "platform" },
+            { $set: { maxAllowedDevices: 5, deviceEvictionStrategy: "fifo" } },
+            { upsert: true }
+        );
+
+        const devices = [];
+        for (let i = 0; i < 5; i++) devices.push(await login("User"));
+        for (const d of devices) assert.equal((await me({ jar: d })).status, 200);
+
+        const sessionsView5 = await request("/api/auth/sessions", { jar: devices[4] });
+        assert.equal(sessionsView5.status, 200);
+        assert.equal(sessionsView5.body.maxAllowedDevices, 5);
+        assert.equal(sessionsView5.body.activeCount, 5);
+
+        const device6 = await login("User");
+        assert.equal((await me({ jar: devices[0] })).status, 401);
+        for (const d of [...devices.slice(1), device6]) assert.equal((await me({ jar: d })).status, 200);
+
+        await Session.deleteMany({ userId: targetUser });
+        await PlatformSettings.findOneAndUpdate(
+            { _id: "platform" },
+            { $set: { maxAllowedDevices: 2, deviceEvictionStrategy: "fifo" } },
+            { upsert: true }
+        );
+        const d1 = await login("User");
+        const d2 = await login("User");
+        const d3 = await login("User");
+        assert.equal((await me({ jar: d1 })).status, 401);
+        assert.equal((await me({ jar: d2 })).status, 200);
+        assert.equal((await me({ jar: d3 })).status, 200);
+        assert.equal((await request("/api/auth/sessions", { jar: d3 })).body.maxAllowedDevices, 2);
+
+        await PlatformSettings.findOneAndUpdate(
+            { _id: "platform" },
+            { $set: { maxAllowedDevices: 2, deviceEvictionStrategy: "block" } },
+            { upsert: true }
+        );
+        const blocked = await request("/api/auth/login", { method: "POST", body: { username: "User", password } });
+        assert.equal(blocked.status, 403);
+        assert.equal(blocked.body.code, "DEVICE_LIMIT_REACHED");
+        assert.equal((await me({ jar: d2 })).status, 200);
+        assert.equal((await me({ jar: d3 })).status, 200);
+    } finally {
+        await PlatformSettings.deleteMany({ _id: "platform" });
+    }
+});

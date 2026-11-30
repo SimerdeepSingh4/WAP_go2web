@@ -29,10 +29,10 @@ export function BrandingProvider({ children }) {
             return parts[0];
         }
 
-        // e.g. "acme.wapgo2web.com" or "acme.onrender.com"
+        // e.g. "acme.panel.ddsoftware.in" or "acme.ddsoftware.in"
         if (parts.length >= 3) {
             const sub = parts[0];
-            if (sub && sub !== "www" && sub !== "api" && sub !== "admin") {
+            if (sub && !["www", "api", "admin", "panel"].includes(sub)) {
                 return sub;
             }
         }

@@ -70,3 +70,11 @@ test("removeResellerLogo enforces active white-label access and removes the logo
     assert.equal(activeRes.body.success, true);
     assert.equal(saved, true);
 });
+
+test("main platform host panel.ddsoftware.in is reserved and reseller subdomains resolve cleanly", async () => {
+    const { extractSubdomain, validateSubdomain } = await import("../helpers/subdomain.helper.js");
+    assert.equal(validateSubdomain("panel").valid, false);
+    assert.equal(extractSubdomain("panel.ddsoftware.in"), null);
+    assert.equal(extractSubdomain("acme.panel.ddsoftware.in"), "acme");
+    assert.equal(extractSubdomain("acme.ddsoftware.in"), "acme");
+});

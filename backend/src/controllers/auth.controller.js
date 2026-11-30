@@ -7,9 +7,25 @@ import sessionModel from "../models/session.model.js";
 import { Notification, NotificationPreference, PushSubscription, PushDelivery } from "../models/notification.model.js";
 import { notifySession, notifyUser, notifyRole } from "../services/socket.service.js";
 import { authenticateBrowserSession, requestSessionCredentials, revokeBrowserSessions, sessionCookieOptions, tokenHash as hashSessionToken } from "../helpers/browser-session.js";
+import { DEFAULT_PLATFORM_SETTINGS, getPlatformSettingsDoc } from "../services/platform-settings.service.js";
 import { deleteUserDpImageFile } from "./user.controller.js";
 
-const MAX_CONCURRENT_DEVICES = 3;
+async function getDeviceSessionPolicy() {
+    try {
+        const settings = await getPlatformSettingsDoc();
+        const rawMax = Number(settings?.maxAllowedDevices);
+        const maxAllowedDevices = Number.isInteger(rawMax) && rawMax >= 1 && rawMax <= 10
+            ? rawMax
+            : DEFAULT_PLATFORM_SETTINGS.maxAllowedDevices;
+        const deviceEvictionStrategy = settings?.deviceEvictionStrategy === "block" ? "block" : "fifo";
+        return { maxAllowedDevices, deviceEvictionStrategy };
+    } catch {
+        return {
+            maxAllowedDevices: DEFAULT_PLATFORM_SETTINGS.maxAllowedDevices,
+            deviceEvictionStrategy: DEFAULT_PLATFORM_SETTINGS.deviceEvictionStrategy,
+        };
+    }
+}
 
 function isAccountExpired(user) {
     return user.status === "expired" || Boolean(user.expiresAt && new Date(user.expiresAt) <= new Date());
@@ -48,20 +64,21 @@ export async function resolveUserWhiteLabel(user) {
 }
 
 /**
- * Creates a new session for a user and enforces the max concurrent device limit.
- * If 3 devices are already logged in, the oldest device session is removed (logged out).
+ * Creates a new session for a user and enforces the configured concurrent device limit.
+ * Uses platformSettings.maxAllowedDevices and deviceEvictionStrategy ("fifo" or "block").
  */
 async function createDeviceSession(user, req, res) {
-    // Replacing this browser's account must also close its old sockets/delegations.
-    const previous = req.cookies?.token ? await sessionModel.findOne({ tokenHash: hashSessionToken(req.cookies.token) }) : null;
-    if (previous) {
-        const closed = await revokeBrowserSessions([previous._id]);
-        for (const session of closed) notifySession(String(session._id), "SESSION_EXPIRED", { reason: "The account signed into this browser changed.", forceLogout: true });
-    }
+    const { maxAllowedDevices, deviceEvictionStrategy } = await getDeviceSessionPolicy();
+    const now = new Date();
+
+    const previous = req.cookies?.token
+        ? await sessionModel.findOne({ tokenHash: hashSessionToken(req.cookies.token) })
+        : null;
+
     // 1. Remove any already expired sessions for cleanliness
     await sessionModel.deleteMany({
         userId: user._id,
-        expiresAt: { $lte: new Date() },
+        expiresAt: { $lte: now },
     });
 
     // 2. Fetch existing active sessions sorted by creation time (oldest first)
@@ -69,14 +86,26 @@ async function createDeviceSession(user, req, res) {
         .find({
             userId: user._id,
             parentSessionId: null,
-            expiresAt: { $gt: new Date() },
+            expiresAt: { $gt: now },
         })
         .sort({ createdAt: 1 });
 
-    // 3. If user has reached the maximum allowed devices (3), remove the oldest session(s)
-    if (activeSessions.length >= MAX_CONCURRENT_DEVICES) {
-        const excessCount = activeSessions.length - MAX_CONCURRENT_DEVICES + 1;
-        const sessionsToEvict = activeSessions.slice(0, excessCount);
+    const replacingOwnSession = Boolean(previous && String(previous.userId) === String(user._id));
+    const remainingActive = replacingOwnSession
+        ? activeSessions.filter((s) => String(s._id) !== String(previous._id))
+        : activeSessions;
+
+    // 3. Enforce configured concurrent device limit (FIFO eviction or block new login)
+    if (remainingActive.length >= maxAllowedDevices) {
+        if (deviceEvictionStrategy === "block") {
+            throw Object.assign(
+                new Error(`Device limit of ${maxAllowedDevices} reached. Sign out from an existing device first.`),
+                { statusCode: 403, code: "DEVICE_LIMIT_REACHED" }
+            );
+        }
+
+        const excessCount = remainingActive.length - maxAllowedDevices + 1;
+        const sessionsToEvict = remainingActive.slice(0, excessCount);
         const sessionIdsToEvict = sessionsToEvict.map((s) => s._id);
 
         const closed = await revokeBrowserSessions(sessionIdsToEvict);
@@ -84,10 +113,16 @@ async function createDeviceSession(user, req, res) {
         // Instantly notify evicted devices to log them out
         for (const s of closed) {
             notifySession(s._id.toString(), "SESSION_EXPIRED", {
-                reason: `Logged out: Device limit of ${MAX_CONCURRENT_DEVICES} reached by a new login.`,
+                reason: `Logged out: Device limit of ${maxAllowedDevices} reached by a new login.`,
                 forceLogout: true,
             });
         }
+    }
+
+    // Replacing this browser's account must also close its old sockets/delegations.
+    if (previous) {
+        const closed = await revokeBrowserSessions([previous._id]);
+        for (const session of closed) notifySession(String(session._id), "SESSION_EXPIRED", { reason: "The account signed into this browser changed.", forceLogout: true });
     }
 
     // 4. Generate new unique session token
@@ -202,6 +237,13 @@ export async function login(req, res) {
             },
         });
     } catch (error) {
+        if (error?.statusCode) {
+            return res.status(error.statusCode).json({
+                message: error.message,
+                ...(error.code ? { code: error.code } : {}),
+                success: false,
+            });
+        }
         console.error("Login error:", error);
         return res.status(500).json({
             message: "Internal server error",
@@ -376,17 +418,22 @@ export async function getMe(req, res) {
 
 export async function getActiveSessions(req, res) {
     try {
-        const sessions = await sessionModel
-            .find({
-                userId: req.user._id,
-                expiresAt: { $gt: new Date() },
-            })
-            .sort({ createdAt: -1 });
+        const [{ maxAllowedDevices, deviceEvictionStrategy }, sessions] = await Promise.all([
+            getDeviceSessionPolicy(),
+            sessionModel
+                .find({
+                    userId: req.user._id,
+                    parentSessionId: null,
+                    expiresAt: { $gt: new Date() },
+                })
+                .sort({ createdAt: -1 }),
+        ]);
 
         return res.status(200).json({
             success: true,
             activeCount: sessions.length,
-            maxAllowedDevices: MAX_CONCURRENT_DEVICES,
+            maxAllowedDevices,
+            deviceEvictionStrategy,
             sessions: sessions.map((s) => ({
                 id: s._id,
                 ip: s.ip,

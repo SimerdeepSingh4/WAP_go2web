@@ -18,6 +18,7 @@ export default function ActiveDevices() {
   const sessions = data?.sessions || [];
   const activeCount = data?.activeCount || 0;
   const maxAllowed = data?.maxAllowedDevices || 3;
+  const evictionStrategy = data?.deviceEvictionStrategy || "fifo";
 
   return (
     <div className="mt-6 rounded-xl border border-border bg-card p-6 shadow-xs">
@@ -27,7 +28,11 @@ export default function ActiveDevices() {
             Active Devices ({activeCount} / {maxAllowed})
           </h2>
           <p className="text-xs text-muted-foreground">
-            Max 3 devices allowed. If a 4th logs in, the oldest one is automatically logged out.
+            {`Max ${maxAllowed} ${maxAllowed === 1 ? "device" : "devices"} allowed. ${
+              evictionStrategy === "block"
+                ? "New logins are blocked until an existing device signs out."
+                : "If another device logs in, the oldest one is automatically logged out."
+            }`}
           </p>
         </div>
         <button
