@@ -6,7 +6,7 @@ import { number } from "@/lib/format";
 import { SectionCard } from "./CampaignDetailsSection";
 import { AnimatedCollapse } from "@/components/ui/animated-collapse";
 
-export const CHARACTER_LIMIT = 1024;
+export const CHARACTER_LIMIT = 1000;
 const modules = {
   toolbar: [
     ["bold", "italic", "underline", "strike"],

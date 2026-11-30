@@ -28,6 +28,7 @@ import { uploadCampaignMedia } from "../helpers/campaign-upload.js";
 import { campaignMediaCount, MAX_CAMPAIGN_MEDIA, normalizeCampaignAttachments, SINGLE_MEDIA_MESSAGE } from "../../../shared/campaignMedia.js";
 import { campaignRecipientError, campaignRecipientLines } from "../../../shared/campaignRecipients.js";
 import { getEffectiveDailyCampaignLimit } from "../services/platform-settings.service.js";
+import { messageTextFromHtml } from "../helpers/message.helper.js";
 
 const campaignPostingReference = (campaign, purpose, delta) => `campaign:${campaign._id}:${purpose}:${campaign.spreadsheetRevision || 0}:${new Date(campaign.updatedAt || campaign.createdAt || 0).getTime()}:${delta}`;
 
@@ -712,6 +713,15 @@ export const createCampaign = async (req, res) => {
                 message: `${missingFields.join(", ")} ${missingFields.length === 1 ? "is" : "are"} required`,
                 missingFields,
                 success: false,
+            });
+        }
+
+        if (messageBody && messageTextFromHtml(messageBody).length > 1000) {
+            await abortCreditSession(mongoSession);
+            await mongoSession.endSession();
+            return res.status(400).json({
+                success: false,
+                message: "Message body cannot be greater than 1000 characters",
             });
         }
 
