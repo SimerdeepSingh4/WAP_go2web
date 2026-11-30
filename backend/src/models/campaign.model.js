@@ -67,9 +67,10 @@ const campaignSchema = new mongoose.Schema(
         messageBody: {
             type: String,
             trim: true,
+            // Keep older campaigns editable without rewriting their saved messages.
             validate: {
-                validator: (value) => messageTextFromHtml(value).length <= 1024,
-                message: "Message body cannot be greater than 1024 characters",
+                validator(value) { return (!this.isNew && !this.isModified("messageBody")) || messageTextFromHtml(value).length <= 1000; },
+                message: "Message body cannot be greater than 1000 characters",
             },
             default: "",
         },
