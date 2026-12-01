@@ -5,7 +5,7 @@ import { writeFile, unlink, mkdir } from "fs/promises";
 import mongoose from "mongoose";
 import sharp from "sharp";
 import userModel from "../models/user.model.js";
-import { Notification } from "../models/notification.model.js";
+import { upsertRecipientNotification } from "../services/notification.service.js";
 import { extractSubdomain, resolveBrandingCandidates, validateSubdomain } from "../helpers/subdomain.helper.js";
 import { formatBrandingHost } from "../../../shared/subdomain.js";
 import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.config.js";
@@ -50,44 +50,27 @@ async function sendSubdomainNotification(recipients, { groupKey, title, body, hr
             if (!recipient?._id) continue;
             const version = Date.now();
             const eventId = `subdomain:${subjectUserId}:${version}`;
-            const saved = await Notification.findOneAndUpdate(
-                { recipientId: recipient._id, groupKey },
-                {
-                    $set: {
-                        recipientId: recipient._id,
-                        recipientRole: recipient.role,
-                        eventId,
-                        lastEventId: eventId,
-                        groupKey,
-                        itemType: "user",
-                        itemId: String(subjectUserId),
-                        changeType: "branding",
-                        fieldKey: "subdomainRequest",
-                        version,
-                        category: "accounts",
-                        priority,
-                        title,
-                        body,
-                        href,
-                        subjectUserId,
-                        managed: false,
-                        readAt: null,
-                        archivedAt: null,
-                        createdAt: new Date(),
-                    },
+            await upsertRecipientNotification({
+                recipientId: recipient._id,
+                groupKey,
+                payload: {
+                    recipientRole: recipient.role,
+                    eventId,
+                    lastEventId: eventId,
+                    itemType: "user",
+                    itemId: String(subjectUserId),
+                    changeType: "branding",
+                    fieldKey: "subdomainRequest",
+                    version,
+                    category: "accounts",
+                    priority,
+                    title,
+                    body,
+                    href,
+                    subjectUserId,
+                    managed: false,
                 },
-                { upsert: true, returnDocument: "after" }
-            ).lean();
-            if (saved) {
-                notifyUser(recipient._id.toString(), "NOTIFICATION_CREATED", {
-                    id: saved._id,
-                    title: saved.title,
-                    body: saved.body,
-                    groupKey: saved.groupKey,
-                    toastId: `notification-${saved._id}`,
-                    version: saved.version,
-                });
-            }
+            });
         }
     } catch (error) {
         console.warn("Subdomain notification skipped:", error.message);

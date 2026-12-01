@@ -5,6 +5,7 @@ import api from "@/api/client";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { number } from "@/lib/format";
 import { toast } from "@/components/ui/toast";
+import { CampaignReportSkeleton } from "@/components/ui/page-skeletons";
 
 import CampaignReportHeader from "../components/report/CampaignReportHeader";
 import AdminCampaignReportEditor from "../components/report/AdminCampaignReportEditor";
@@ -104,9 +105,14 @@ export default function CampaignReportPage() {
       const res = await api.get(`/campaigns/${id}`);
       return res.data?.data;
     },
-    staleTime: isAdmin ? 0 : 10_000,
-    refetchOnMount: isAdmin ? "always" : true,
-    refetchOnWindowFocus: !isAdmin,
+    initialData: () => queryClient.getQueryData(["campaign-detail", id]) || queryClient.getQueryData(["campaign-editor", id]),
+    initialDataUpdatedAt: () => (
+      queryClient.getQueryState(["campaign-detail", id])?.dataUpdatedAt
+      || queryClient.getQueryState(["campaign-editor", id])?.dataUpdatedAt
+    ),
+    staleTime: 10_000,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
   });
 
   const [categories, setCategories] = useState([]);
@@ -309,24 +315,7 @@ export default function CampaignReportPage() {
   /* ---------- Loading / error ---------- */
 
   if (isLoading) {
-    return (
-      <div className="portal-overview space-y-6">
-        <div className="space-y-2">
-          <div className="h-4 w-32 bg-muted animate-pulse rounded-md" />
-          <div className="h-8 w-96 max-w-full bg-muted animate-pulse rounded-md" />
-        </div>
-        <div className="portal-metrics">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="portal-card h-24 bg-muted/40 animate-pulse" />
-          ))}
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="h-64 bg-muted/40 animate-pulse rounded-xl" />
-          ))}
-        </div>
-      </div>
-    );
+    return <CampaignReportSkeleton />;
   }
 
   if (isError || !campaign) {

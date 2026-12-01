@@ -1,23 +1,30 @@
 import { useParams } from "react-router";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import api from "@/api/client";
 import { StatusBadge } from "@/features/dashboard/components/shared";
 import { hasReportDraft, published } from "@/lib/format";
 import CampaignCategoryCards from "../components/detail/CampaignCategoryCards";
 import ReportLoadError from "../components/report/ReportLoadError";
 import FailedCampaignReportEditor from "../components/report/FailedCampaignReportEditor";
+import { ReportEditorSkeleton } from "@/components/ui/page-skeletons";
 
 export default function CreateCampaignReportPage() {
   const { id } = useParams();
+  const queryClient = useQueryClient();
   const query = useQuery({
-    queryKey: ["campaign-detail", id],
-    queryFn: async () => (await api.get(`/campaigns/${id}`)).data.data,
-    staleTime: 0,
-    refetchOnMount: "always",
+    queryKey: ["campaign-editor", id],
+    queryFn: async () => (await api.get(`/campaigns/${id}`, { params: { view: "editor" } })).data.data,
+    initialData: () => queryClient.getQueryData(["campaign-report", id]) || queryClient.getQueryData(["campaign-detail", id]),
+    initialDataUpdatedAt: () => (
+      queryClient.getQueryState(["campaign-report", id])?.dataUpdatedAt
+      || queryClient.getQueryState(["campaign-detail", id])?.dataUpdatedAt
+    ),
+    staleTime: 10_000,
+    refetchOnMount: true,
     refetchOnWindowFocus: false,
   });
-  if (query.isError) return <ReportLoadError error={query.error} base="/admin" onRetry={() => query.refetch()} isRetrying={query.isFetching} />;
-  if (query.isPending || !query.isFetchedAfterMount) return <div role="status" aria-label="Loading report editor" className="space-y-4"><div className="h-24 animate-pulse rounded-xl bg-muted/40" /><div className="h-32 animate-pulse rounded-xl bg-muted/40" /><div className="grid gap-4 lg:grid-cols-2">{[0, 1, 2, 3].map((key) => <div key={key} className="h-52 animate-pulse rounded-xl bg-muted/40" />)}</div></div>;
+  if (query.isError && !query.data) return <ReportLoadError error={query.error} base="/admin" onRetry={() => query.refetch()} isRetrying={query.isFetching} />;
+  if (query.isPending) return <ReportEditorSkeleton />;
   const campaign = query.data;
   if (!campaign) return <ReportLoadError base="/admin" onRetry={() => query.refetch()} isRetrying={query.isFetching} />;
   const isPublished = published(campaign);

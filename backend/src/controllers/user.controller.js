@@ -71,17 +71,19 @@ export async function getUsers(req, res) {
             .find(filter)
             .select("-password")
             .populate("resellerId", "username email")
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
         const now = new Date();
         const userIds = users.map((u) => u._id);
-        const wallets = await walletModel.find({ userId: { $in: userIds } });
+        const wallets = await walletModel.find({ userId: { $in: userIds } }).lean();
         const walletMap = new Map(wallets.map((w) => [String(w.userId), w]));
         const usersWithExpiry = users.map((user) => {
             const w = walletMap.get(String(user._id));
             const isWlActive = Boolean(user.whiteLabel?.enabled && (!user.whiteLabel?.expiresAt || new Date(user.whiteLabel.expiresAt) > now));
             const isWlExpired = Boolean(user.whiteLabel?.enabled && user.whiteLabel?.expiresAt && new Date(user.whiteLabel.expiresAt) <= now);
             return {
-                ...user.toObject(),
+                ...user,
+                id: String(user._id),
                 maxVideoSizeMB: user.maxVideoSizeMB ?? 3,
                 mediaUploadLimits: user.mediaUploadLimits,
                 wallet: w
@@ -1129,15 +1131,9 @@ export async function startFullAccessImpersonation(req, res) {
             return res.status(403).json({ message: "You can only open users assigned to your reseller account.", success: false });
         }
 
-        const expired = targetUser.status !== "active" || Boolean(
+        const isExpired = targetUser.status === "expired" || Boolean(
             targetUser.expiresAt && new Date(targetUser.expiresAt) <= new Date()
         );
-        if (expired) {
-            return res.status(403).json({
-                message: "Blocked or expired accounts cannot be opened for full access.",
-                success: false,
-            });
-        }
 
         const token = jwt.sign(
             {
@@ -1177,6 +1173,11 @@ export async function startFullAccessImpersonation(req, res) {
                 email: targetUser.email,
                 role: targetUser.role,
                 resellerId: targetUser.resellerId,
+                status: targetUser.status,
+                isBlocked: targetUser.status === "blocked",
+                isExpired,
+                expiresAt: targetUser.expiresAt || null,
+                accessReason: targetUser.accessReason || "",
                 isImpersonation: true,
                 originalAdmin: {
                     id: req.user._id.toString(),

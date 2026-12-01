@@ -46,6 +46,7 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
       setPublishedRevision(saved.spreadsheetRevision);
       queryClient.setQueryData(["campaign-report", campaign._id], saved);
       queryClient.setQueryData(["campaign-detail", campaign._id], saved);
+      queryClient.setQueryData(["campaign-editor", campaign._id], saved);
       queryClient.invalidateQueries({ queryKey: ["campaign-report", campaign._id] });
       queryClient.invalidateQueries({ queryKey: ["campaign-detail", campaign._id] });
       queryClient.invalidateQueries({ queryKey: ["campaigns"] });

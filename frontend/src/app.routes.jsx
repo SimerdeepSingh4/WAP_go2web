@@ -6,41 +6,43 @@ import RoleRoute from "./components/guards/RoleRoute.jsx";
 import PreviewBanner from "./components/guards/PreviewBanner.jsx";
 import WorkspacePageError from "./components/ui/workspace-page-error.jsx";
 import AdminAccess from "./features/admin/guards/AdminAccess.jsx";
+import { AuthPageSkeleton, WorkspaceSkeleton } from "./components/ui/page-skeletons.jsx";
+import { routeLoaders } from "./lib/routeLoaders.js";
 
-const Skiper46DevButton = lazy(() => import("./components/dev/Skiper46DevButton.jsx"));
-const ImpersonationHandoff = lazy(() => import("./features/auth/pages/ImpersonationHandoff.jsx"));
-const AdminLayout = lazy(() => import("./features/admin/components/AdminLayout.jsx"));
-const ResellerLayout = lazy(() => import("./features/reseller/components/ResellerLayout.jsx"));
-const UserLayout = lazy(() => import("./features/user/components/UserLayout.jsx"));
-const AdminOverview = lazy(() => import("./features/admin/pages/Overview.jsx"));
-const AdminCampaigns = lazy(() => import("./features/admin/pages/Campaigns.jsx"));
-const AdminContacts = lazy(() => import("./features/admin/pages/Contacts.jsx"));
+const Skiper46DevButton = lazy(routeLoaders.Skiper46DevButton);
+const ImpersonationHandoff = lazy(routeLoaders.ImpersonationHandoff);
+const AdminLayout = lazy(routeLoaders.AdminLayout);
+const ResellerLayout = lazy(routeLoaders.ResellerLayout);
+const UserLayout = lazy(routeLoaders.UserLayout);
+const AdminOverview = lazy(routeLoaders.AdminOverview);
+const AdminCampaigns = lazy(routeLoaders.AdminCampaigns);
+const AdminContacts = lazy(routeLoaders.AdminContacts);
 // Temporarily hidden; retain the page component and route for future staff management.
 // const Administrators = lazy(() => import("./features/admin/pages/Administrators.jsx"));
-const AdminAuditLog = lazy(() => import("./features/admin/pages/AuditLog.jsx"));
-const CreditReconciliation = lazy(() => import("./features/reconciliation/pages/ReconciliationPage.jsx"));
-const AdminAccounts = lazy(() => import("./features/admin/pages/Accounts.jsx"));
-const AdminCredits = lazy(() => import("./features/admin/pages/Credits.jsx"));
-const AdminOperatingRules = lazy(() => import("./features/admin/pages/OperatingRules.jsx"));
+const AdminAuditLog = lazy(routeLoaders.AdminAuditLog);
+const CreditReconciliation = lazy(routeLoaders.CreditReconciliation);
+const AdminAccounts = lazy(routeLoaders.AdminAccounts);
+const AdminCredits = lazy(routeLoaders.AdminCredits);
+const AdminOperatingRules = lazy(routeLoaders.AdminOperatingRules);
 
-const ResellerOverview = lazy(() => import("./features/reseller/pages/Overview.jsx"));
-const ResellerUsers = lazy(() => import("./features/reseller/pages/Users.jsx"));
-const ResellerCredits = lazy(() => import("./features/reseller/pages/Credits.jsx"));
-const ResellerCampaigns = lazy(() => import("./features/reseller/pages/Campaigns.jsx"));
-const ResellerSettings = lazy(() => import("./features/reseller/pages/Settings.jsx"));
+const ResellerOverview = lazy(routeLoaders.ResellerOverview);
+const ResellerUsers = lazy(routeLoaders.ResellerUsers);
+const ResellerCredits = lazy(routeLoaders.ResellerCredits);
+const ResellerCampaigns = lazy(routeLoaders.ResellerCampaigns);
+const ResellerSettings = lazy(routeLoaders.ResellerSettings);
 
-const UserOverview = lazy(() => import("./features/user/pages/UserOverview.jsx"));
-const UserCredits = lazy(() => import("./features/user/pages/Credits.jsx"));
-const UserCampaigns = lazy(() => import("./features/user/pages/Campaigns.jsx"));
-const UserSettings = lazy(() => import("./features/user/pages/Settings.jsx"));
+const UserOverview = lazy(routeLoaders.UserOverview);
+const UserCredits = lazy(routeLoaders.UserCredits);
+const UserCampaigns = lazy(routeLoaders.UserCampaigns);
+const UserSettings = lazy(routeLoaders.UserSettings);
 
-const NotificationsPage = lazy(() => import("./features/notifications/pages/NotificationsPage.jsx"));
-const SupportChatPage = lazy(() => import("./features/support/pages/SupportChatPage.jsx"));
-const CreateCampaignPage = lazy(() => import("./features/campaigns/pages/CreateCampaignPage.jsx"));
-const CampaignDetailPage = lazy(() => import("./features/campaigns/pages/CampaignDetailPage.jsx"));
-const CampaignReportPage = lazy(() => import("./features/campaigns/pages/CampaignReportPage.jsx"));
-const CreateCampaignReportPage = lazy(() => import("./features/campaigns/pages/CreateCampaignReportPage.jsx"));
-const NumberFilteringPage = lazy(() => import("./features/number-filtering/pages/NumberFilteringPage.jsx"));
+const NotificationsPage = lazy(routeLoaders.NotificationsPage);
+const SupportChatPage = lazy(routeLoaders.SupportChatPage);
+const CreateCampaignPage = lazy(routeLoaders.CreateCampaignPage);
+const CampaignDetailPage = lazy(routeLoaders.CampaignDetailPage);
+const CampaignReportPage = lazy(routeLoaders.CampaignReportPage);
+const CreateCampaignReportPage = lazy(routeLoaders.CreateCampaignReportPage);
+const NumberFilteringPage = lazy(routeLoaders.NumberFilteringPage);
 const supportError = <WorkspacePageError title="Support chat couldn’t open" reloadLabel="Reload chat" />;
 const filteringError = <WorkspacePageError title="Number Filtering couldn’t open" />;
 const settingsError = <WorkspacePageError title="Settings couldn’t open" reloadLabel="Reload settings" />;
@@ -90,7 +92,7 @@ function ProtectedRoute({ children }) {
   const { user, isLoading } = useAuth();
 
   if (isLoading) {
-    return <div className="min-h-screen bg-background" />;
+    return <WorkspaceSkeleton />;
   }
 
   if (!user) {
@@ -109,7 +111,7 @@ function PublicRoute({ children }) {
   const { user, isLoading } = useAuth();
 
   if (isLoading) {
-    return <div className="min-h-screen bg-background" />;
+    return <AuthPageSkeleton />;
   }
 
   if (user) {

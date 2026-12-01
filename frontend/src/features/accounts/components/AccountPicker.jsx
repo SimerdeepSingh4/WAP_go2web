@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Combobox } from "@base-ui/react/combobox";
-import { Check, ChevronsUpDown, Loader2, Search } from "lucide-react";
+import { Check, ChevronsUpDown, Search } from "lucide-react";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { getAccountOptions } from "@/features/accounts/services/accountPicker.api.js";
+import { SearchResultsSkeleton } from "@/components/ui/page-skeletons";
 import "./account-picker.css";
 
 export default function AccountPicker({ id, label, value, onChange, options, disabled, accountSearch, invalid, describedBy }) {
@@ -44,7 +45,8 @@ export default function AccountPicker({ id, label, value, onChange, options, dis
         <span className="account-picker-option-copy"><span className="account-picker-option-title">{option.label}{option.role && <small>{option.role}</small>}</span>{option.description && <span className="account-picker-description">{option.description}</span>}</span>
         <Combobox.ItemIndicator><Check aria-hidden="true" /></Combobox.ItemIndicator>
       </Combobox.Item>}</Combobox.List>
-      <div role="status" className="account-picker-status">{waiting ? <><Loader2 className="animate-spin" aria-hidden="true" />Searching accounts...</> : query.isError ? <><span>Could not load accounts.</span><button type="button" onClick={() => query.refetch()}>Retry</button></> : !results.length ? "No matching accounts." : query.data?.hasMore ? "More matches available. Type more to narrow your search." : "Search by name, company, email, phone or account ID."}</div>
+      {waiting && <SearchResultsSkeleton count={3} label="Searching accounts" />}
+      <div role="status" className="account-picker-status">{waiting ? <span className="sr-only">Searching accounts...</span> : query.isError ? <><span>Could not load accounts.</span><button type="button" onClick={() => query.refetch()}>Retry</button></> : !results.length ? "No matching accounts." : query.data?.hasMore ? "More matches available. Type more to narrow your search." : "Search by name, company, email, phone or account ID."}</div>
     </Combobox.Popup></Combobox.Positioner></Combobox.Portal>
   </Combobox.Root>;
 }

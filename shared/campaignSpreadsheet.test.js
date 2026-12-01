@@ -1,6 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { BASE_COLUMNS, normalizeColumns, createSheetEvaluator, buildPublishedSheet } from "./campaignSpreadsheet.js";
+import {
+  BASE_COLUMNS,
+  normalizeColumns,
+  createSheetEvaluator,
+  buildPublishedSheet,
+  buildFormattedReportTable,
+} from "./campaignSpreadsheet.js";
 
 const columns = (formula) => normalizeColumns([...BASE_COLUMNS, { id: "result", label: "Result", letter: "F", formula }]);
 const rows = [
@@ -62,4 +68,40 @@ test("50,000-row duplicate formulas use cached column counts", () => {
 test("column validation retains fixed addresses and prevents duplicate identifiers", () => {
   assert.throws(() => normalizeColumns([...BASE_COLUMNS, { id: "result", letter: "A" }]), /unique/);
   assert.throws(() => normalizeColumns(BASE_COLUMNS.slice(1)), /five built-in/);
+});
+
+test("buildFormattedReportTable formats headers and cells for both new and legacy reports", () => {
+  const sampleEntries = [
+    { rowNumber: 1, phoneNumber: "9163XXXXXX33", status: "delivered", category: "Delivered / Valid Numbers", billingAction: "keep", notes: "" },
+    { rowNumber: 4, phoneNumber: "9188XXXXXX60", status: "failed", category: "Wrong Numbers", billingAction: "refund", notes: "" },
+    { rowNumber: 17, phoneNumber: "9198XXXXXX66", status: "failed", category: "Not on WhatsApp Numbers", billingAction: "refund", notes: "" },
+  ];
+  const expected = [
+    ["Row No.", "Recipient Number", "Delivery Status", "Failure Reason", "Credit Status", "Notes"],
+    [1, "9163XXXXXX33", "Delivered", "\u2014", "Charged", ""],
+    [4, "9188XXXXXX60", "Failed", "Invalid Number", "Refunded", ""],
+    [17, "9198XXXXXX66", "Failed", "Not on WhatsApp", "Refunded", ""],
+  ];
+
+  const published = buildPublishedSheet(sampleEntries, BASE_COLUMNS);
+  assert.deepEqual(buildFormattedReportTable(published).rows, expected);
+
+  const legacyColumns = [
+    { id: "phoneNumber", label: "Phone number", letter: "A", field: "phoneNumber", width: 190 },
+    { id: "status", label: "Delivery status", letter: "B", field: "status", width: 150 },
+    { id: "category", label: "Category", letter: "C", field: "category", width: 170 },
+    { id: "billingAction", label: "Credit treatment", letter: "D", field: "billingAction", width: 150 },
+    { id: "notes", label: "Notes", letter: "E", field: "notes", width: 220 },
+  ];
+  const legacyPublished = buildPublishedSheet(sampleEntries, legacyColumns);
+  assert.deepEqual(buildFormattedReportTable(legacyPublished).rows, expected);
+
+  const customSheet = buildPublishedSheet(
+    [{ rowNumber: 2, phoneNumber: "9199XXXXXX00", status: "failed", category: "Blocked Number", billingAction: "keep", notes: "Retry later", cells: { extra: "VIP" } }],
+    [...BASE_COLUMNS, { id: "extra", label: "Segment", letter: "F" }]
+  );
+  assert.deepEqual(buildFormattedReportTable(customSheet).rows, [
+    ["Row No.", "Recipient Number", "Delivery Status", "Failure Reason", "Credit Status", "Notes", "Segment"],
+    [2, "9199XXXXXX00", "Failed", "Blocked Number", "Charged", "Retry later", "VIP"],
+  ]);
 });

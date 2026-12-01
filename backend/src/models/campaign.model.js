@@ -437,6 +437,8 @@ const campaignSchema = new mongoose.Schema(
 );
 
 campaignSchema.index({ userId: 1, createdAt: -1 });
+campaignSchema.index({ createdAt: -1 });
+campaignSchema.index({ status: 1, createdAt: -1 });
 campaignSchema.virtual("campaignId").get(function () {
     return campaignReference(this._id);
 });

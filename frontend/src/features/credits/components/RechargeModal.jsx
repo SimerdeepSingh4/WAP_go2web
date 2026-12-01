@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { Check, AlertCircle, Wallet, Send, ListFilter, Clock, ArrowRight, LoaderCircle } from "lucide-react";
 import { dateTime, number } from "@/lib/format";
 import { useSellerPaymentInstructions, useCreateQuote, useSubmitProof } from "../hooks/useCredits";
@@ -152,10 +153,7 @@ function RechargeFlow({ onOpenChange, initialCategory = "CAMPAIGN", initialQuant
               {instructionsQuery.isError ? (
                 <div className="recharge-rate-status" role="alert"><AlertCircle /><div><strong>Couldn’t load the rate</strong><p>Check your connection and try again.</p><Button type="button" size="sm" variant="outline" onClick={() => instructionsQuery.refetch()}>Retry</Button></div></div>
               ) : instructionsQuery.isPending ? (
-                <div className="recharge-rate-status" role="status">
-                  <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" />
-                  Checking purchase rate…
-                </div>
+                <Skeleton className="h-16 w-full rounded-xl" aria-label="Checking purchase rate" />
               ) : unitPriceInr ? (
                 <div className="recharge-estimate">
                   <div className="min-w-0">

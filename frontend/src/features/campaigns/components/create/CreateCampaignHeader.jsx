@@ -1,9 +1,11 @@
 import { Check, ChevronRight, Wallet } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 import { number } from "@/lib/format";
 
 export default function CreateCampaignHeader({
   checks = [],
   availableCredits,
+  loadingCredits = false,
   isAdmin = false,
 }) {
   const sections = [
@@ -22,7 +24,10 @@ export default function CreateCampaignHeader({
         <div><h1>Create a campaign</h1><p>Prepare your message, choose your audience, and review the credit cost.</p></div>
         <dl className="campaign-wallet">
           <dt><Wallet size={16} aria-hidden="true" />Available balance</dt>
-          <dd>{isAdmin ? "Unlimited" : number(availableCredits)} <span>campaign credits</span></dd>
+          <dd>
+            {isAdmin ? "Unlimited" : loadingCredits ? <Skeleton className="inline-block h-5 w-16 align-middle" aria-label="Loading available balance" /> : number(availableCredits)}{" "}
+            <span>campaign credits</span>
+          </dd>
         </dl>
       </div>
       <nav className="campaign-compose-steps" aria-label="Campaign form sections">

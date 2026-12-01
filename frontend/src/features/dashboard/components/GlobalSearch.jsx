@@ -2,8 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useLocation, useNavigate } from "react-router";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Loader2, Search, X } from "lucide-react";
+import { ArrowUpRight, Search, X } from "lucide-react";
 import api from "@/api/client";
+import { SearchResultsSkeleton } from "@/components/ui/page-skeletons";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { useIsMobile } from "@/hooks/use-mobile";
 
@@ -113,7 +114,7 @@ function GlobalSearchInput({ user }) {
     </div>
     {showPopup && createPortal(<div ref={popup} style={position} className="z-[80] overflow-y-auto overscroll-contain rounded-2xl border border-border bg-popover text-popover-foreground p-2 shadow-xl" onBlur={(event) => { if (!popup.current?.contains(event.relatedTarget) && !wrapper.current?.contains(event.relatedTarget)) close(); }}>
       {term.length < 2 ? <p role="status" className="px-3 py-4 text-sm text-muted-foreground">Enter at least 2 characters to search.</p>
-        : waiting ? <div role="status" className="flex items-center gap-2 px-3 py-4 text-sm text-muted-foreground"><Loader2 className="size-4 animate-spin" aria-hidden="true" />Searching...</div>
+        : waiting ? <SearchResultsSkeleton count={3} label="Searching records" />
         : query.isError ? <div role="alert" className="px-3 py-4 text-sm text-muted-foreground">Could not search records. <button type="button" onClick={() => query.refetch()} className="font-medium text-primary underline">Try again</button></div>
           : !items.length ? <p role="status" className="px-3 py-4 text-sm text-muted-foreground">No matching records found.</p> : null}
       <div id={listId} role="listbox" aria-label="Matching records">

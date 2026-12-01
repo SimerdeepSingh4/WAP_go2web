@@ -2,6 +2,7 @@ import { Navigate, Link, useNavigate } from "react-router";
 import { useAuth } from "../../features/auth/hooks/useAuth.js";
 import { exitPreview } from "../../features/accounts/services/users.api.js";
 import { useMutation } from "@tanstack/react-query";
+import { WorkspaceSkeleton } from "../ui/page-skeletons.jsx";
 
 /**
  * Checks if a user's role has permission, considering role hierarchy & preview mode:
@@ -45,7 +46,7 @@ export default function RoleRoute({ allowedRoles = [], children }) {
   });
 
   if (isLoading) {
-    return <div className="min-h-screen bg-background" />;
+    return <WorkspaceSkeleton />;
   }
 
   // Not logged in -> redirect to login

@@ -8,6 +8,12 @@ import { router } from "./app.routes.jsx";
 import { Toaster } from "./components/ui/toast";
 import { Suspense, useEffect } from "react";
 import { useAuthContext } from "./features/auth/context/auth.context.jsx";
+import { AuthPageSkeleton, WorkspaceSkeleton } from "./components/ui/page-skeletons.jsx";
+
+function RootSuspenseFallback() {
+  const isLogin = typeof window !== "undefined" && window.location.pathname === "/login";
+  return isLogin ? <AuthPageSkeleton /> : <WorkspaceSkeleton />;
+}
 
 function SessionRouter() {
   const { workspaceGeneration } = useAuthContext();
@@ -25,7 +31,7 @@ const App = () => {
           <BrandingProvider>
             <Toaster>
               <SocketProvider navigate={router.navigate}>
-                <Suspense fallback={<div className="min-h-screen bg-background" />}>
+                <Suspense fallback={<RootSuspenseFallback />}>
                   <SessionRouter />
                 </Suspense>
               </SocketProvider>

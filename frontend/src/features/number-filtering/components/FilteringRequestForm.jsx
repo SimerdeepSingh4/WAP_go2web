@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import { ArrowRight, Wallet, Clock, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import RechargeModal from "@/features/credits/components/RechargeModal";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
@@ -82,7 +83,7 @@ export default function FilteringRequestForm({ base }) {
               </div>
               <div>
                 <dt>Available credits</dt>
-                <dd>{balance.isSuccess ? number(available) : balance.isError ? "Unavailable" : "Loading…"}</dd>
+                <dd>{balance.isSuccess ? number(available) : balance.isError ? "Unavailable" : <Skeleton className="inline-block h-4 w-16 align-middle" aria-label="Loading available credits" />}</dd>
               </div>
               {canSubmit && <div className="filtering-credit-remaining">
                 <dt>Balance after submission</dt>

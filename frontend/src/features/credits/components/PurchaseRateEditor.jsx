@@ -1,7 +1,8 @@
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { ListFilter, LoaderCircle, Send } from "lucide-react";
+import { ListFilter, Send } from "lucide-react";
+import { FormFieldsSkeleton } from "@/components/ui/page-skeletons";
 import { creditCategoryNames } from "../lib/creditTransactionDisplay";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { useCreditRates, useSetCreditRate } from "../hooks/useCredits";
@@ -72,9 +73,7 @@ export function PurchaseRateEditor({ buyerId, disabled, showPurchaseRates = fals
       <Button type="button" variant="outline" onClick={() => query.refetch()}>Retry</Button>
     </div>
   ) : (
-    <p className="credit-settings-load" role="status">
-      <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> Loading credit rates…
-    </p>
+    <FormFieldsSkeleton count={2} className="py-2" />
   );
   const readOnly = Boolean(disabled || (buyerId && query.data.canEdit === false));
   const managedSeller = buyerId && query.data.canEdit === false ? query.data.seller : null;

@@ -193,7 +193,7 @@ export default function AccountSettings() {
         </SettingsCard>
       </div>
       <SettingsCard section="devices" active={visibleTab === "devices"} title="Signed-in devices" description="See where your account is signed in and manage access." icon={MonitorSmartphone} action={!user?.isPreview && <Button variant="ghost" size="icon-sm" aria-label="Refresh devices" title="Refresh devices" onClick={() => sessions.refetch()} disabled={sessions.isFetching}><RefreshCw aria-hidden="true" className={sessions.isFetching ? "animate-spin motion-reduce:animate-none" : ""} /></Button>}>
-        {user?.isPreview ? <p className="account-settings-note"><Info aria-hidden="true" /><span>Exit account preview to manage your devices.</span></p> : <QueryState query={sessions} empty={!rows.length} emptyTitle="No devices found" emptyDescription="Refresh to check your current sessions.">
+        {user?.isPreview ? <p className="account-settings-note"><Info aria-hidden="true" /><span>Exit account preview to manage your devices.</span></p> : <QueryState query={sessions} variant="list" empty={!rows.length} emptyTitle="No devices found" emptyDescription="Refresh to check your current sessions.">
           <div className="account-settings-session-summary"><span>{rows.length} signed-in {rows.length === 1 ? "device" : "devices"}</span><span>{otherDevices.length ? `${otherDevices.length} other ${otherDevices.length === 1 ? "device" : "devices"}` : "No other devices"}</span></div>
           <ul className="account-settings-devices">{rows.map(session => {
             const current = session.isCurrent || session.isCurrentDevice;

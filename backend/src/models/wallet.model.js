@@ -51,6 +51,8 @@ const walletSchema = new mongoose.Schema(
     }
 );
 
+walletSchema.index({ resellerId: 1 });
+
 walletAccountingHooks(walletSchema);
 notificationHooks(walletSchema, "wallet");
 

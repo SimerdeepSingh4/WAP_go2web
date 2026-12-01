@@ -3,6 +3,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Field } from "@/features/dashboard/components/shared";
+import { FormFieldsSkeleton } from "@/components/ui/page-skeletons";
 import { IndianRupee, Landmark, LoaderCircle, Save, Smartphone } from "lucide-react";
 import { usePaymentInstructions, useUpdatePaymentInstructions } from "../hooks/useCredits";
 import { PurchaseRateEditor } from "./PurchaseRateEditor";
@@ -150,9 +151,7 @@ export default function RateSettingsCard({ showPurchaseRates = false }) {
                   <Button type="button" variant="outline" onClick={() => instructionsQuery.refetch()}>Retry</Button>
                 </div>
               ) : (
-                <p className="credit-settings-load" role="status">
-                  <LoaderCircle className="motion-safe:animate-spin" aria-hidden="true" /> Loading payment details…
-                </p>
+                <FormFieldsSkeleton count={4} showAction />
               )}
             </div>
           )}

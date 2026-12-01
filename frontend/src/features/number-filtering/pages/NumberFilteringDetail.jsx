@@ -6,6 +6,7 @@ import { useAuth } from "@/features/auth/hooks/useAuth";
 import { SectionCard } from "@/features/campaigns/components/create/CampaignDetailsSection";
 import OriginalUploadPreview from "@/features/campaigns/components/report/OriginalUploadPreview";
 import { PageHeading, QueryState } from "@/features/dashboard/components/shared";
+import { DetailSkeleton } from "@/components/ui/page-skeletons";
 import { dateTime, number } from "@/lib/format";
 import FilteringNumberActions from "../components/FilteringNumberActions";
 import FilteringPublishedResults from "../components/FilteringPublishedResults";
@@ -35,7 +36,7 @@ export default function NumberFilteringDetail({ id, base, admin }) {
         description={request && `Submitted ${dateTime(request.createdAt)}`}
         action={<Button nativeButton={false} readOnlySafe variant="outline" render={<Link to={`${base}/number-filtering`} />}><ArrowLeft />All requests</Button>}
       />
-      <QueryState query={query}>
+      <QueryState query={query} skeleton={<DetailSkeleton />}>
         {request && (
           <div className="min-w-0 space-y-5">
             <dl className="flex flex-wrap items-center gap-x-7 gap-y-3 rounded-xl border bg-card px-4 py-3 text-sm">

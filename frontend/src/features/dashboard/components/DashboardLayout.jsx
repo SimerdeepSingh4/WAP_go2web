@@ -13,7 +13,8 @@ import { useBranding } from "@/features/branding/context/branding-context";
 import { useNotifications } from "@/features/notifications/hooks/useNotifications";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { PageSkeleton, DashboardSkeleton } from "@/components/ui/page-skeletons";
+import { RouteSkeleton } from "@/components/ui/page-skeletons";
+import { preloadRoute } from "@/lib/routeLoaders";
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { SidebarProvider, Sidebar, SidebarHeader, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarMenu, SidebarMenuItem, SidebarMenuButton, SidebarInset, SidebarTrigger, useSidebar } from "@/components/ui/sidebar";
 import { toast } from "@/components/ui/toast";
@@ -122,7 +123,14 @@ function Navigation({ role, base, items }) {
             <SidebarMenu className="gap-1">
               {items.map(([label, path, Icon]) => (
                 <SidebarMenuItem key={path}>
-                  <SidebarMenuButton isActive={pathname === `${base}${path}` || (path ? pathname.startsWith(`${base}${path}/`) : pathname === `${base}/`)} aria-label={label} tooltip={label} render={<NavLink to={`${base}${path}`} end={!path} />} onClick={() => setOpenMobile(false)} className="portal-nav-link">
+                  <SidebarMenuButton
+                    isActive={pathname === `${base}${path}` || (path ? pathname.startsWith(`${base}${path}/`) : pathname === `${base}/`)}
+                    aria-label={label}
+                    tooltip={label}
+                    render={<NavLink to={`${base}${path}`} end={!path} onMouseEnter={() => preloadRoute(`${base}${path}`)} onFocus={() => preloadRoute(`${base}${path}`)} />}
+                    onClick={() => setOpenMobile(false)}
+                    className="portal-nav-link"
+                  >
                     <Icon aria-hidden="true" />
                     <span className="portal-nav-text">{label}</span>
                   </SidebarMenuButton>
@@ -274,7 +282,7 @@ export default function DashboardLayout({ role }) {
             <Breadcrumbs base={base} role={role} />
             <main id="dashboard-main" tabIndex={-1} className="portal-main">
               <ReadOnlyContext.Provider key={readOnly ? "restricted" : "editable"} value={readOnly ? { restriction, onBlocked: showReadOnlyNotice } : null}>
-                <Suspense fallback={pathname === base || pathname === `${base}/` ? <DashboardSkeleton /> : <PageSkeleton />}>
+                <Suspense fallback={<RouteSkeleton pathname={pathname} base={base} />}>
                   {readOnly ? <fieldset className="account-readonly-content" aria-label="Read-only dashboard" onClickCapture={blockReadOnlyAction} onSubmitCapture={event => { event.preventDefault(); event.stopPropagation(); showReadOnlyNotice(); }}><Outlet /></fieldset> : <Outlet />}
                 </Suspense>
               </ReadOnlyContext.Provider>

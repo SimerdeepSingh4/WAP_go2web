@@ -10,6 +10,7 @@ import { authenticateBrowserSession, requestSessionCredentials, revokeBrowserSes
 import { DEFAULT_PLATFORM_SETTINGS, getPlatformSettingsDoc } from "../services/platform-settings.service.js";
 import { deleteUserDpImageFile } from "./user.controller.js";
 import { isAuditConfigured } from "../services/audit.service.js";
+import { upsertRecipientNotification } from "../services/notification.service.js";
 
 async function getDeviceSessionPolicy() {
     try {
@@ -76,7 +77,7 @@ export async function resolveUserWhiteLabel(user) {
         };
     }
     if (user.role === "User" && user.resellerId) {
-        const reseller = await userModel.findById(user.resellerId).select("username companyName whiteLabel");
+        const reseller = await userModel.findById(user.resellerId).select("username companyName whiteLabel").lean();
         if (reseller?.whiteLabel?.enabled) {
             const isWlActive = !reseller.whiteLabel.expiresAt || new Date(reseller.whiteLabel.expiresAt) > now;
             if (isWlActive) {
@@ -579,42 +580,26 @@ export async function forgotPassword(req, res) {
             const title = "Password reset request: " + user.username;
             const body = "User \"" + user.username + "\" (" + (user.email || "No email") + ") requested assistance with resetting their password.";
 
-            const notification = await Notification.findOneAndUpdate(
-                { recipientId: manager._id, groupKey },
-                {
-                    $set: {
-                        recipientId: manager._id,
-                        recipientRole: manager.role,
-                        eventId,
-                        lastEventId: eventId,
-                        groupKey,
-                        itemType: "user",
-                        itemId: String(user._id),
-                        changeType: "security",
-                        fieldKey: "password-reset",
-                        version,
-                        category: "accounts",
-                        priority: "urgent",
-                        title,
-                        body,
-                        href: targetPath,
-                        subjectUserId: user._id,
-                        managed: false,
-                        readAt: null,
-                        archivedAt: null,
-                        createdAt: new Date(),
-                    },
+            const notification = await upsertRecipientNotification({
+                recipientId: manager._id,
+                groupKey,
+                payload: {
+                    recipientRole: manager.role,
+                    eventId,
+                    lastEventId: eventId,
+                    itemType: "user",
+                    itemId: String(user._id),
+                    changeType: "security",
+                    fieldKey: "password-reset",
+                    version,
+                    category: "accounts",
+                    priority: "urgent",
+                    title,
+                    body,
+                    href: targetPath,
+                    subjectUserId: user._id,
+                    managed: false,
                 },
-                { upsert: true, returnDocument: "after" }
-            ).lean();
-
-            notifyUser(manager._id.toString(), "NOTIFICATION_CREATED", {
-                id: notification._id,
-                title: notification.title,
-                body: notification.body,
-                groupKey: notification.groupKey,
-                toastId: "notification-" + notification._id,
-                version: notification.version,
             });
 
             try {

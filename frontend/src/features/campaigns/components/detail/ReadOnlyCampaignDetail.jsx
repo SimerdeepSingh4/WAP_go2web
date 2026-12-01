@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { QueryState, StatusBadge } from "@/features/dashboard/components/shared";
+import { DetailSkeleton } from "@/components/ui/page-skeletons";
 import { dateTime, number, ownerName, published } from "@/lib/format";
 import { CampaignMessage, CampaignMedia, CampaignRecipients } from "./CampaignContent";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
@@ -34,7 +35,7 @@ export default function ReadOnlyCampaignDetail({ id, onClose }) {
   }
   return <Sheet open onOpenChange={open => { if (!open) onClose(); }}><SheetContent className="detail-sheet-wide">
     <SheetHeader><SheetTitle className="break-words">{campaign?.campaignTitle || "Campaign details"}</SheetTitle><SheetDescription>Submission details and published results.</SheetDescription></SheetHeader>
-    <div className="detail-sheet-body space-y-6"><QueryState query={query}>{campaign && <>
+    <div className="detail-sheet-body space-y-6"><QueryState query={query} skeleton={<DetailSkeleton />}>{campaign && <>
       <div className="flex flex-wrap justify-between gap-3"><StatusBadge status={campaign.status} /><span className="inline-flex items-center gap-2 text-sm text-muted-foreground"><UserAvatar user={campaign.userId} className="size-8" />{ownerName(campaign.userId)}</span></div>
       <dl className="dashboard-details">{[["Recipients", number(campaign.totalRecipients)], ["Submitted", dateTime(campaign.createdAt)], ["Requested schedule", campaign.schedule === "later" ? dateTime(campaign.scheduledTime) : "As soon as approved"]].map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
       <section><h2 className="mb-3 font-medium">Message</h2><CampaignMessage content={campaign.messageBody || campaign.templateId?.body} /><CampaignMedia campaign={campaign} /></section>

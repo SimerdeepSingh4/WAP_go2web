@@ -30,6 +30,7 @@ import reviewPinRouter from "./routes/reviewPin.routes.js";
 import numberFilteringRouter from "./routes/number-filtering.routes.js";
 import redisClient from "./config/redis.js";
 import { setRateLimitRedisClient } from "./middlewares/rate-limit.middleware.js";
+import { compressionMiddleware } from "./middlewares/compression.middleware.js";
 import { apiNotFoundHandler, BULK_JSON_LIMIT, DEFAULT_JSON_LIMIT, errorHandler } from "./middlewares/error-handler.middleware.js";
 
 setRateLimitRedisClient(redisClient);
@@ -57,6 +58,7 @@ app.use(express.json({ limit: DEFAULT_JSON_LIMIT }));
 app.use(morgan("dev"));
 app.use(express.urlencoded({ extended: true, limit: DEFAULT_JSON_LIMIT }));
 app.use(cookieParser());
+app.use(compressionMiddleware);
 app.use("/api", protectBrowserRequest);
 
 app.use("/uploads", uploadsStatic(path.join(process.cwd(), "uploads")));

@@ -215,6 +215,9 @@ userSchema.index(
         },
     }
 );
+userSchema.index({ role: 1, status: 1 });
+userSchema.index({ resellerId: 1, createdAt: -1 });
+userSchema.index({ createdAt: -1 });
 
 userSchema.pre("save", async function () {
     if (this.username && (this.isNew || this.isModified("username"))) {

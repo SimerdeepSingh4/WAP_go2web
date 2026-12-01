@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { nextNotificationExpiry } from "../helpers/notification-policy.js";
 
 const notificationSchema = new mongoose.Schema({
     recipientId: { type: mongoose.Schema.Types.ObjectId, required: true },
@@ -20,10 +21,11 @@ const notificationSchema = new mongoose.Schema({
     managed: { type: Boolean, default: false },
     readAt: { type: Date, default: null },
     archivedAt: { type: Date, default: null },
-    expiresAt: { type: Date, default: () => new Date(Date.now() + 90 * 86400000) },
+    expiresAt: { type: Date, default: () => nextNotificationExpiry() },
 }, { timestamps: true });
 notificationSchema.index({ recipientId: 1, groupKey: 1 }, { unique: true });
 notificationSchema.index({ eventId: 1, recipientId: 1 });
+notificationSchema.index({ recipientId: 1, createdAt: -1, _id: -1 });
 notificationSchema.index({ recipientId: 1, archivedAt: 1, createdAt: -1 });
 notificationSchema.index({ recipientId: 1, readAt: 1 });
 notificationSchema.index({ expiresAt: 1 }, { expireAfterSeconds: 0 });

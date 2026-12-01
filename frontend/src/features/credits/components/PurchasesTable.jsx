@@ -5,6 +5,7 @@ import { creditsApi } from "../services/credits.api";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { FormFieldsSkeleton } from "@/components/ui/page-skeletons";
 import { DataTable, Pager, FilterSelect, QueryState } from "@/features/dashboard/components/shared";
 import { dateTime, number } from "@/lib/format";
 import { FileText, Eye, Upload, AlertTriangle } from "lucide-react";
@@ -362,7 +363,7 @@ export default function PurchasesTable({ scope = "all", title = "Recharge Reques
           <DialogContent>
             <DialogTitle>Continue recharge</DialogTitle>
             <DialogDescription>Quote #{String(resumeId).slice(-8)}</DialogDescription>
-            {resumeQuery.isFetching ? <p role="status">Loading payment details…</p> : resumeQuery.isError ? <>
+            {resumeQuery.isFetching ? <FormFieldsSkeleton count={2} /> : resumeQuery.isError ? <>
               <p role="alert">{resumeQuery.error.message}</p>
               <Button variant="outline" onClick={() => resumeQuery.refetch()}>Try again</Button>
             </> : loadedQuote && <>

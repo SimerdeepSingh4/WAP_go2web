@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Check, ChevronLeft, ChevronRight, Loader2, Plus, X } from "lucide-react";
 import api from "@/api/client";
 import { Button } from "@/components/ui/button";
+import { ListSkeleton } from "@/components/ui/page-skeletons";
 import { toast } from "@/components/ui/toast";
 import TrackedNumberBadges from "./TrackedNumberBadges";
 import { getRepeatedCampaigns } from "./campaignRecipients.utils";
@@ -99,7 +100,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
       {add.isError && <p role="alert" className="mt-1 text-xs text-destructive">{add.error.message}</p>}
     </form>}
 
-    {query.isPending ? <p role="status" className="flex items-center gap-2 py-4 text-xs text-muted-foreground"><Loader2 className="size-3 animate-spin" />Checking history...</p> : query.isError ? <div role="alert" className="space-y-2 py-4 text-xs"><p>{query.error.message}</p><Button variant="ghost" size="xs" onClick={() => query.refetch()}>Retry</Button></div> : <>
+    {query.isPending ? <ListSkeleton count={3} className="my-2" /> : query.isError ? <div role="alert" className="space-y-2 py-4 text-xs"><p>{query.error.message}</p><Button variant="ghost" size="xs" onClick={() => query.refetch()}>Retry</Button></div> : <>
       {data.baseline && <p className="py-2 text-[11px] text-muted-foreground">First campaign. Repeats appear from Campaign 2.</p>}
       {!data.submitted && <p className="py-2 text-[11px] text-muted-foreground">Drafts are excluded from campaign history.</p>}
 

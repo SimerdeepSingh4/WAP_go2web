@@ -17,7 +17,9 @@ export default function FailedCampaignReportEditor({ campaign }) {
   const save = useMutation({
     mutationFn: async () => (await api.put(`/campaigns/${campaign._id}/recipients-management`, { entries: [], saveMode: "draft", spreadsheetRevision: campaign.spreadsheetRevision || 0, reportNotes: reason.trim(), maskReportNumbers: maskNumbers })).data.data,
     onSuccess: (saved) => {
+      client.setQueryData(["campaign-editor", campaign._id], saved);
       client.setQueryData(["campaign-detail", campaign._id], saved);
+      client.setQueryData(["campaign-report", campaign._id], saved);
       client.invalidateQueries({ queryKey: ["campaign-report", campaign._id] });
       toast.add({ title: "Failure report draft saved", type: "success" });
       navigate(`/admin/campaigns/${campaign._id}/report`);

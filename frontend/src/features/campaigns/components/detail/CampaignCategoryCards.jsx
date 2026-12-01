@@ -194,9 +194,11 @@ export default function CampaignCategoryCards({ campaign }) {
     return texts;
   });
 
-  const editorSnapshot = () => JSON.stringify({ customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers });
-  const [serverSnapshot, setServerSnapshot] = useState(() => editorSnapshot());
-  const currentSnapshot = editorSnapshot();
+  const currentSnapshot = useMemo(
+    () => JSON.stringify({ customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers }),
+    [customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers]
+  );
+  const [serverSnapshot, setServerSnapshot] = useState(currentSnapshot);
   const hasLocalEdits = currentSnapshot !== serverSnapshot;
 
   useEffect(() => {
@@ -587,7 +589,7 @@ export default function CampaignCategoryCards({ campaign }) {
         status: saveMode === "publish" ? "completed" : undefined,
       });
       setSavedRevision(response.data.data.spreadsheetRevision);
-      setServerSnapshot(editorSnapshot());
+      setServerSnapshot(currentSnapshot);
       window.clearTimeout(draftSaveTimer.current);
       removeCampaignDraft(draftKey).catch(() => {});
 
@@ -608,8 +610,9 @@ export default function CampaignCategoryCards({ campaign }) {
         });
       }
 
-      queryClient.invalidateQueries({ queryKey: ["campaign-detail", campaign._id] });
+      queryClient.setQueryData(["campaign-editor", campaign._id], response.data.data);
       queryClient.setQueryData(["campaign-report", campaign._id], response.data.data);
+      queryClient.invalidateQueries({ queryKey: ["campaign-detail", campaign._id] });
       queryClient.invalidateQueries({ queryKey: ["campaign-report", campaign._id] });
       queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       queryClient.invalidateQueries({ queryKey: ["admin-campaigns"] });
@@ -644,7 +647,7 @@ export default function CampaignCategoryCards({ campaign }) {
         <div data-tour="report-editor-summary" className="border-t border-border bg-muted/15 p-3">
           <OverviewMetricCards columns={3} className="overview-metrics-compact" label="Report editor summary" items={[
             { label: "Audience", value: liveFinancials.totalAudience, caption: "Submitted recipients", icon: Users, accent: true },
-            { label: "Keep charged", value: liveFinancials.chargedAmount, caption: "Credits", icon: Wallet },
+            { label: "Charged", value: liveFinancials.chargedAmount, caption: "Credits", icon: Wallet },
             { label: "Refund", value: liveFinancials.refundAmount, caption: "Credits", icon: RotateCcw },
           ]} />
         </div>
@@ -704,8 +707,8 @@ export default function CampaignCategoryCards({ campaign }) {
                   <Select
                     value={stat.billing}
                     items={[
-                      { value: "keep", label: "Keep charged" },
-                      { value: "refund", label: "Refund credits" },
+                      { value: "keep", label: "Charged" },
+                      { value: "refund", label: "Refunded" },
                     ]}
                     onValueChange={(nextValue) => {
                       if (nextValue && nextValue !== stat.billing) handleToggleCardBilling(card.key);
@@ -713,15 +716,15 @@ export default function CampaignCategoryCards({ campaign }) {
                     disabled={isSaving}
                   >
                     <SelectTrigger
-                      aria-label={"Credit treatment for " + title}
+                      aria-label={"Credit status for " + title}
                       size="sm"
                       className={"h-8 min-w-34 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 " + (isRefund ? "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" : "border-input text-foreground")}
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" alignItemWithTrigger={false}>
-                      <SelectItem value="keep" className="text-xs">Keep charged</SelectItem>
-                      <SelectItem value="refund" className="text-xs">Refund credits</SelectItem>
+                      <SelectItem value="keep" className="text-xs">Charged</SelectItem>
+                      <SelectItem value="refund" className="text-xs">Refunded</SelectItem>
                     </SelectContent>
                   </Select>
                 </div>
@@ -823,11 +826,11 @@ export default function CampaignCategoryCards({ campaign }) {
             </fieldset>
 
             <fieldset>
-              <legend className="mb-3 text-sm font-medium text-foreground">Billing rule</legend>
+              <legend className="mb-3 text-sm font-medium text-foreground">Credit status</legend>
               <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
                 {[
-                  { value: "refund", title: "Refund credit", description: "Return credits to the creator’s wallet.", icon: RotateCcw },
-                  { value: "keep", title: "Keep charged", description: "Keep these numbers billed as delivery.", icon: Wallet },
+                  { value: "refund", title: "Refunded", description: "Return credits to the creator’s wallet.", icon: RotateCcw },
+                  { value: "keep", title: "Charged", description: "Keep these numbers billed as delivery.", icon: Wallet },
                 ].map(({ value, title, description, icon: Icon }) => (
                   <label key={value} className="relative cursor-pointer">
                     <input

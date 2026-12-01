@@ -4,6 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import api from "@/api/client";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { toast } from "@/components/ui/toast";
+import { CampaignDetailSkeleton } from "@/components/ui/page-skeletons";
 
 import CampaignDetailHeader from "../components/detail/CampaignDetailHeader";
 import CampaignLoadError from "../components/detail/CampaignLoadError";
@@ -73,24 +74,7 @@ export default function CampaignDetailPage() {
   /* ---------- Loading / error ---------- */
 
   if (isLoading) {
-    return (
-      <div className="flex min-w-0 flex-col gap-5">
-        <div className="space-y-2">
-          <div className="h-4 w-32 bg-muted animate-pulse rounded-md" />
-          <div className="h-8 w-80 bg-muted animate-pulse rounded-md" />
-        </div>
-        <div className="portal-metrics">
-          {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="portal-card h-24 bg-muted/40 animate-pulse" />
-          ))}
-        </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="h-64 bg-muted/40 animate-pulse rounded-xl" />
-          <div className="h-64 bg-muted/40 animate-pulse rounded-xl" />
-        </div>
-        <div className="h-96 bg-muted/40 animate-pulse rounded-xl" />
-      </div>
-    );
+    return <CampaignDetailSkeleton />;
   }
 
   if (isError || !campaign) {

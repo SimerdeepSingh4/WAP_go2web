@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Archive, Bell, CheckCheck, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
@@ -78,7 +79,7 @@ function NotificationHistory() {
           />
           {hasFilters && <Button type="button" size="icon-sm" variant="ghost" aria-label="Clear search and filters" title="Clear filters" onClick={clearFilters}><X className="size-3.5" /></Button>}
         </div>
-        {query.isPending && <div role="status" className="divide-y divide-border/50"><span className="sr-only">Loading notifications...</span>{[0, 1, 2].map((key) => <div key={key} className="flex gap-4 p-5 motion-safe:animate-pulse"><div className="size-9 shrink-0 rounded-xl bg-muted" /><div className="flex-1 space-y-2"><div className="h-2 w-20 rounded bg-muted" /><div className="h-3 w-2/3 rounded bg-muted" /><div className="h-2.5 w-5/6 rounded bg-muted/70" /></div></div>)}</div>}
+        {query.isPending && <div role="status" aria-label="Loading notifications" className="divide-y divide-border/50">{[0, 1, 2, 3].map((key) => <div key={key} className="flex gap-4 p-5"><Skeleton className="size-9 shrink-0 rounded-xl" /><div className="flex-1 space-y-2"><Skeleton className="h-2.5 w-20" /><Skeleton className="h-3.5 w-2/3" /><Skeleton className="h-3 w-5/6" /></div></div>)}</div>}
         {query.isError && <div role="alert" className="space-y-3 p-10 text-center text-xs"><p>Could not load your notifications.</p><Button variant="outline" size="sm" onClick={() => query.refetch()}>Try again</Button></div>}
         <ul aria-busy={query.isFetching} className="overflow-hidden px-4 py-3 sm:px-5"><AnimatePresence initial={false}>{query.data?.items.map((item, index, items) =>
           <NotificationListItem key={`${item._id}-${filter === "archived" ? "archived" : "inbox"}`} item={item} base={base} action={action} isPreview={user.isPreview} onArchive={() => setPage(1)} day={index === 0 || dayLabel(items[index - 1].createdAt) !== dayLabel(item.createdAt) ? dayLabel(item.createdAt) : undefined} />

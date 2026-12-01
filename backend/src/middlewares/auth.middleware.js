@@ -35,13 +35,14 @@ export async function protect(req, res, next) {
     try {
         const { token, decoded, session, parentSession } = await authenticateBrowserSession(requestSessionCredentials(req));
 
-        const user = await userModel.findById(session.userId).select("-password");
+        const user = await userModel.findById(session.userId).select("-password").lean();
         if (!user) {
             return res.status(401).json({
                 message: "User account no longer exists.",
                 success: false,
             });
         }
+        user.id = String(user._id);
 
         const accountExpired = user.status === "expired" || Boolean(
             user.expiresAt && new Date(user.expiresAt) <= new Date()

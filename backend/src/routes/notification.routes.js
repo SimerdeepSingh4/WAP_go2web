@@ -4,7 +4,7 @@ import mongoose from "mongoose";
 import { protect, blockInPreviewMode } from "../middlewares/auth.middleware.js";
 import { Notification, NotificationEvent, NotificationPreference, PushSubscription, PushDelivery } from "../models/notification.model.js";
 import { notificationScope, refreshCreditAllocationMessages } from "../services/notification.service.js";
-import { isAllowedPushEndpoint, notificationCategories, notificationAttentionFilter } from "../helpers/notification-policy.js";
+import { isAllowedPushEndpoint, notificationCategories } from "../helpers/notification-policy.js";
 import { pushConfigured } from "../workers/notification.worker.js";
 import { notifyUser } from "../services/socket.service.js";
 import { publicAccountIdentity } from "../helpers/account-identity.js";
@@ -24,17 +24,50 @@ router.get("/", route(async (req, res) => {
     }
     const page = Math.min(10000, Math.max(1, Math.trunc(Number(req.query.page)) || 1));
     const limit = Math.min(50, Math.max(1, Math.trunc(Number(req.query.limit)) || 20));
-    const [items, total, unreadCount, inboxCount, attentionCount] = await Promise.all([
+    const needsSeparateTotal = Boolean(req.query.archived === "true" || req.query.unread === "true" || notificationCategories.includes(req.query.category) || req.query.search);
+    const [items, totalMaybe, countsAgg] = await Promise.all([
         Notification.find(filter)
             .populate("subjectUserId", "username email role")
             .sort({ createdAt: -1, _id: -1 })
             .skip((page - 1) * limit)
             .limit(limit)
             .lean(),
-        Notification.countDocuments(filter), Notification.countDocuments({ ...scope, archivedAt: null, readAt: null }),
-        Notification.countDocuments({ ...scope, archivedAt: null }),
-        Notification.countDocuments({ $and: [scope, { archivedAt: null, readAt: null }, notificationAttentionFilter] }),
+        needsSeparateTotal ? Notification.countDocuments(filter) : Promise.resolve(null),
+        Notification.aggregate([
+            { $match: { ...scope, archivedAt: null } },
+            {
+                $group: {
+                    _id: null,
+                    inboxCount: { $sum: 1 },
+                    unreadCount: { $sum: { $cond: [{ $eq: ["$readAt", null] }, 1, 0] } },
+                    attentionCount: {
+                        $sum: {
+                            $cond: [
+                                {
+                                    $and: [
+                                        { $eq: ["$readAt", null] },
+                                        {
+                                            $or: [
+                                                { $and: [{ $eq: ["$itemType", "transaction"] }, { $eq: ["$fieldKey", "REQUEST"] }] },
+                                                { $eq: ["$priority", "urgent"] },
+                                            ],
+                                        },
+                                    ],
+                                },
+                                1,
+                                0,
+                            ],
+                        },
+                    },
+                },
+            },
+        ]),
     ]);
+    const counts = countsAgg[0] || {};
+    const inboxCount = counts.inboxCount || 0;
+    const unreadCount = counts.unreadCount || 0;
+    const attentionCount = counts.attentionCount || 0;
+    const total = totalMaybe ?? inboxCount;
     const visibleItems = (await refreshCreditAllocationMessages(items, req.user)).map(item => {
         const subject = item.subjectUserId;
         const identity = publicAccountIdentity(subject, req.user.role);

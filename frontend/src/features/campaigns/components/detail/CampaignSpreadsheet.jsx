@@ -5,7 +5,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
-import { columnLetter, createSheetEvaluator } from "@campaign-sheet";
+import {
+  REPORT_ROW_COLUMN_LABEL,
+  columnLetter,
+  createSheetEvaluator,
+  formatReportCreditStatus,
+  formatReportDeliveryStatus,
+} from "@campaign-sheet";
 
 const STATUSES = ["queued", "sent", "delivered", "read", "failed"];
 const display = (value) => typeof value === "boolean" ? value ? "Yes" : "No" : String(value ?? "");
@@ -75,8 +81,8 @@ export default function CampaignSpreadsheet({ entries, columns, visibleRows, onC
       return { ...row, category: tab.label, tabKey: tab.key, billingAction: tab.defaultBilling || "keep" };
     }
     if (col.field === "billingAction") {
-      const action = /^(refund|refund credits)$/i.test(value) ? "refund" : /^(keep|deduct|keep charged|charged)$/i.test(value) ? "keep" : null;
-      if (!action) throw new Error("Credit treatment must be keep or refund.");
+      const action = /^(refund|refunded|refund credits?)$/i.test(value) ? "refund" : /^(keep|deduct|keep charged|charged)$/i.test(value) ? "keep" : null;
+      if (!action) throw new Error("Credit status must be Charged or Refunded.");
       return { ...row, billingAction: action };
     }
     return { ...row, [col.field]: value };
@@ -213,7 +219,7 @@ export default function CampaignSpreadsheet({ entries, columns, visibleRows, onC
       <p className="recipient-scroll-hint">Swipe sideways for more columns. Tap a cell to select it; edit its value in the field above.</p><div ref={gridRef} role="grid" aria-label="Campaign spreadsheet" aria-rowcount={ordered.length + 1} aria-colcount={columns.length + 1} className="recipient-table-scroll max-h-[480px] outline-none" tabIndex={0} onKeyDown={keyboard} onPaste={paste} onCopy={copy} onCut={(event) => copy(event, true)}>
         <table className="recipient-comparison w-max min-w-full table-fixed border-collapse text-xs">
           <thead className="sticky top-0 z-20 bg-muted"><tr role="row">
-            <th role="columnheader" className="recipient-index sticky left-0 z-30 w-20 min-w-20 border-r border-b bg-muted px-2 py-2 text-center font-medium text-muted-foreground" title="Permanent index from All">All #</th>
+            <th role="columnheader" className="recipient-index sticky left-0 z-30 w-20 min-w-20 border-r border-b bg-muted px-2 py-2 text-center font-medium text-muted-foreground" title="Permanent row number">{REPORT_ROW_COLUMN_LABEL}</th>
             {columns.map((col) => <th key={col.id} role="columnheader" className={`${col.field === "phoneNumber" ? "recipient-phone " : ""}border-r border-b p-0 text-left font-medium`} style={{ width: col.width, minWidth: col.width }} draggable onDragStart={(event) => { setDraggingColumn(col.id); event.dataTransfer.setData("text/plain", col.id); }} onDragOver={(event) => { if (draggingColumn) event.preventDefault(); }} onDrop={(event) => { event.preventDefault(); if (!draggingColumn || draggingColumn === col.id) return; const moved = columns.find((item) => item.id === draggingColumn); const next = columns.filter((item) => item.id !== draggingColumn); next.splice(next.findIndex((item) => item.id === col.id), 0, moved); commit(entries, next); setDraggingColumn(null); }} onDragEnd={() => setDraggingColumn(null)}>
               <div className="flex items-center gap-2 px-2 py-1.5" onDoubleClick={() => openColumn(col)}>
                 <span className="font-mono text-[10px] text-muted-foreground">{col.letter}</span>
@@ -238,9 +244,9 @@ export default function CampaignSpreadsheet({ entries, columns, visibleRows, onC
                   const value = evaluator.get(row, col);
                   const finish = (input) => { if (!skipBlur.current) saveCell(row.rowNumber, col.id, input); setEditing(null); };
                   return <td data-input-risk={col.field === "phoneNumber" ? numberMarks.get(row.rowNumber) : undefined} key={col.id} role="gridcell" tabIndex={active ? 0 : -1} data-cell={`${row.rowNumber}-${col.id}`} aria-selected={Boolean(inRange)} className={`${col.field === "phoneNumber" ? "recipient-phone " : ""}relative h-9 max-w-0 border-r border-b p-0 outline-none ${active ? "z-[1] ring-2 ring-inset ring-primary" : ""} ${inRange ? "bg-primary/5" : "bg-background"}`} style={{ width: col.width, minWidth: col.width }} onClick={(event) => { if (!isEditing) { choose(row, col, event.shiftKey); event.currentTarget.focus(); } }} onDoubleClick={() => { choose(row, col); skipBlur.current = false; setEditing({ row: row.rowNumber, col: col.id, value: String(evaluator.raw(row, col)) }); }}>
-                    {isEditing ? (["status", "category", "billingAction"].includes(col.field) ? <select autoFocus className="h-9 w-full bg-background px-2 outline-none" defaultValue={String(evaluator.raw(row, col))} onChange={(event) => { skipBlur.current = true; saveCell(row.rowNumber, col.id, event.target.value); setEditing(null); }} onBlur={() => setEditing(null)} onKeyDown={(event) => { if (event.key === "Escape") setEditing(null); }}>
-                      {(col.field === "status" ? STATUSES : col.field === "billingAction" ? ["keep", "deduct", "refund"] : [...new Set([row.category, ...tabs.filter((tab) => tab.key !== "clean").map((tab) => tab.label)])]).map((item) => <option key={item} value={item}>{item}</option>)}
-                    </select> : <input autoFocus className="h-9 w-full bg-background px-2 font-mono text-xs outline-none" defaultValue={editing.value} onFocus={(event) => event.target.select()} onBlur={(event) => finish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { skipBlur.current = true; setEditing(null); } }} />) : <span className={`block truncate px-2 py-2 ${col.field === "phoneNumber" ? "font-mono" : ""} ${String(value).startsWith("#") ? "text-destructive" : col.field === "billingAction" && value === "refund" ? "text-rose-600" : ""}`} title={display(value)}>{col.field === "billingAction" ? value === "refund" ? "Refund credits" : "Keep charged" : display(value)}</span>}
+                    {isEditing ? (["status", "category", "billingAction"].includes(col.field) ? <select autoFocus className="h-9 w-full bg-background px-2 outline-none" defaultValue={col.field === "billingAction" ? (evaluator.raw(row, col) === "refund" ? "refund" : "keep") : String(evaluator.raw(row, col))} onChange={(event) => { skipBlur.current = true; saveCell(row.rowNumber, col.id, event.target.value); setEditing(null); }} onBlur={() => setEditing(null)} onKeyDown={(event) => { if (event.key === "Escape") setEditing(null); }}>
+                      {(col.field === "status" ? STATUSES : col.field === "billingAction" ? ["keep", "refund"] : [...new Set([row.category, ...tabs.filter((tab) => tab.key !== "clean").map((tab) => tab.label)])]).map((item) => <option key={item} value={item}>{col.field === "billingAction" ? formatReportCreditStatus(item) : col.field === "status" ? formatReportDeliveryStatus(item) : item}</option>)}
+                    </select> : <input autoFocus className="h-9 w-full bg-background px-2 font-mono text-xs outline-none" defaultValue={editing.value} onFocus={(event) => event.target.select()} onBlur={(event) => finish(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter") event.currentTarget.blur(); if (event.key === "Escape") { skipBlur.current = true; setEditing(null); } }} />) : <span className={`block truncate px-2 py-2 ${col.field === "phoneNumber" ? "font-mono" : ""} ${String(value).startsWith("#") ? "text-destructive" : col.field === "billingAction" && value === "refund" ? "text-rose-600" : ""}`} title={display(value)}>{col.field === "billingAction" ? formatReportCreditStatus(value) : col.field === "status" ? formatReportDeliveryStatus(value) : display(value)}</span>}
                     {!isEditing && col.field === "phoneNumber" && numberMarks.has(row.rowNumber) && <div className="px-2 pb-1.5"><RecipientNumberHighlight mark={numberMarks.get(row.rowNumber)} /></div>}
                   </td>;
                 })}

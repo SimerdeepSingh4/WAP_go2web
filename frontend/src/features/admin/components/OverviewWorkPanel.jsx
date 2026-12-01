@@ -3,6 +3,8 @@ import { ArrowRight, ArrowUpRight, ChevronRight, Clock3, FileText, Megaphone, Wa
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
+import { ChartCardSkeleton, ListSkeleton } from "@/components/ui/page-skeletons";
+import { Skeleton } from "@/components/ui/skeleton";
 import { QueryState, StatusBadge } from "../../dashboard/components/shared";
 import { DeliveryChart } from "./OverviewCharts";
 import { dateTime, needsReport, number, ownerName, waiting } from "../../../lib/format";
@@ -17,9 +19,33 @@ function CampaignQueue({ query }) {
     { label: "Reports to publish", count: campaigns.filter(needsReport).length, path: "/admin/reports?status=unreported", icon: FileText, tone: "brown" },
   ];
 
+  const queueSkeleton = (
+    <div role="status" aria-label="Loading campaign queue" className="space-y-4">
+      <div className="portal-queue-summary">
+        {[0, 1, 2].map((i) => (
+          <div key={i} className="portal-queue-shortcut">
+            <Skeleton className="h-4 w-4 rounded" />
+            <Skeleton className="h-7 w-14" />
+            <Skeleton className="h-3 w-24" />
+          </div>
+        ))}
+      </div>
+      <div className="px-5 pb-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <div className="space-y-1.5">
+            <Skeleton className="h-4 w-32" />
+            <Skeleton className="h-3 w-44" />
+          </div>
+          <Skeleton className="h-7 w-20 rounded-lg" />
+        </div>
+        <ListSkeleton count={4} className="border-0 rounded-none shadow-none" />
+      </div>
+    </div>
+  );
+
   return (
     <Card className="portal-card portal-queue-card">
-      <QueryState query={query}>
+      <QueryState query={query} skeleton={queueSkeleton}>
         <div className="portal-queue-summary">
           {shortcuts.map(({ label, count, path, icon: Icon, tone }) => (
             <Link key={path} to={path} className={`portal-queue-shortcut portal-tone-${tone}`}>
@@ -66,7 +92,7 @@ function ResellerNetwork({ query }) {
         <div><h3>Reseller network</h3><p>{query.data ? `${number(resellers.length)} resellers · up to 4 shown` : "Accounts connected to your workspace"}</p></div>
         <Button variant="ghost" size="sm" className="panel-action-button panel-action-accounts" nativeButton={false} render={<Link to="/admin/resellers" />}>Manage<ArrowUpRight aria-hidden="true" /></Button>
       </div>
-      <QueryState query={query} empty={!resellers.length} emptyTitle="Build your network" emptyDescription="Add a reseller to start allocating credits.">
+      <QueryState query={query} skeleton={<ListSkeleton count={4} className="border-0 rounded-none shadow-none" />} empty={!resellers.length} emptyTitle="Build your network" emptyDescription="Add a reseller to start allocating credits.">
         <ul className="portal-reseller-list">
           {resellers.slice(0, 4).map((reseller) => {
             const name = reseller.username || reseller.email || "Reseller";
@@ -97,7 +123,7 @@ export default function OverviewWorkPanel({ campaignsQuery, accountsQuery }) {
       <div className="portal-work-grid">
         <div className="portal-card-stack"><CampaignQueue query={campaignsQuery} /><ResellerNetwork query={accountsQuery} /></div>
         <div className="portal-card-stack">
-          <QueryState query={campaignsQuery}><DeliveryChart campaigns={campaignsQuery.data?.data || []} /></QueryState>
+          <QueryState query={campaignsQuery} skeleton={<ChartCardSkeleton />}><DeliveryChart campaigns={campaignsQuery.data?.data || []} /></QueryState>
           <Card className="portal-card portal-credit-card">
             <div className="portal-credit-top"><span className="portal-credit-icon"><Wallet aria-hidden="true" /></span><span className="portal-credit-label">Admin balance</span></div>
             <p className="portal-credit-value">Unlimited<span>Super admin account</span></p>

@@ -1,13 +1,14 @@
-import { CheckCircle2, Loader2 } from "lucide-react";
+import { CheckCircle2 } from "lucide-react";
+import { Skeleton } from "@/components/ui/skeleton";
 
 export default function UsernameAvailabilityHint({ check, hasFieldError = false, onSelectSuggestion }) {
   if (!check || check.status === "idle" || check.status === "invalid") return null;
 
   if (check.status === "checking") {
     return (
-      <div className="username-availability-row username-availability-checking" role="status" aria-live="polite">
-        <Loader2 className="size-3.5 shrink-0 animate-spin" aria-hidden="true" />
-        <span>Checking username availability…</span>
+      <div className="username-availability-row username-availability-checking" role="status" aria-live="polite" aria-label="Checking username availability">
+        <Skeleton className="h-3.5 w-44 rounded-full" />
+        <span className="sr-only">Checking username availability…</span>
       </div>
     );
   }

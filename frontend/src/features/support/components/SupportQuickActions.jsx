@@ -245,7 +245,7 @@ export default function SupportQuickActions({ children, conversation, user, disa
         </DialogHeader>
         <div className="support-tool-body" data-view={view}>
         {view !== "issue" && issue !== "transaction" && <button type="button" className="support-tool-back" disabled={mutation.isPending} onClick={() => { setView("issue"); setReviewing(false); setFormError(""); mutation.reset(); }}><ArrowLeft />Back to {selected?.label.toLowerCase()}</button>}
-        {context.isPending ? <p className="support-tools-loading" role="status"><Loader2 className="animate-spin" />Checking details…</p> : context.isError ? <div className="support-tool-error" role="alert"><span>{context.error.message}</span><Button readOnlySafe type="button" size="xs" variant="outline" onClick={() => context.refetch()}>Try again</Button></div> : data && <>
+        {context.isPending ? <ListSkeleton count={3} /> : context.isError ? <div className="support-tool-error" role="alert"><span>{context.error.message}</span><Button readOnlySafe type="button" size="xs" variant="outline" onClick={() => context.refetch()}>Try again</Button></div> : data && <>
           {view === "issue" && <div className="support-tool-actions">
             {issue === "credit" && <>
               <Action Icon={Wallet} title={isRequester ? "Check my balance" : "Check client wallet"} onClick={() => setView("wallet")} />
@@ -277,7 +277,7 @@ export default function SupportQuickActions({ children, conversation, user, disa
             {issue === "wallet-lock" && (capabilities.manageWalletLocks ? <Action Icon={Settings2} title="Edit wallet lock" description="Account expiry and credit balance stay unchanged" primary disabled={!canChange} onClick={() => openAction("wallet-settings")} /> : <p className="support-tool-dialog-hint">Only Super Admin can manage wallet locks for another account.</p>)}
             {issue === "ledger-audit" && <>
               {!capabilities.auditLedger && <p className="support-tool-dialog-hint">Only Super Admin can audit managed accounts.</p>}
-              {capabilities.auditLedger && ledger.isPending && <p className="support-tools-loading" role="status"><Loader2 className="animate-spin" />Checking the credit ledger…</p>}
+              {capabilities.auditLedger && ledger.isPending && <ListSkeleton count={3} />}
               {capabilities.auditLedger && ledger.isError && <div className="support-tool-error" role="alert">{ledger.error.message}<Button readOnlySafe type="button" variant="outline" size="xs" onClick={() => ledger.refetch()}>Try again</Button></div>}
               {capabilities.auditLedger && audit && !ledger.isError && <LedgerAudit audit={audit} accountId={account.id} isFetching={ledger.isFetching} onRefresh={() => ledger.refetch()} />}
             </>}

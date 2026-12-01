@@ -408,7 +408,7 @@ export default function CreateCampaignPage() {
 
   return (
     <div data-tour-loading={!draftReady} className="campaign-editor campaign-compose mx-auto flex w-full min-w-0 max-w-6xl flex-col gap-5 pb-8">
-      {!isAdmin && (balanceQuery.isLoading || balanceQuery.isError) && (
+      {!isAdmin && balanceQuery.isError && (
         <QueryState query={balanceQuery}>
           <span className="sr-only">Credit balance loaded</span>
         </QueryState>
@@ -419,6 +419,7 @@ export default function CreateCampaignPage() {
       <CreateCampaignHeader
         checks={checks}
         availableCredits={balanceQuery.isSuccess ? currentBalance : null}
+        loadingCredits={!isAdmin && balanceQuery.isLoading}
         isAdmin={isAdmin}
       />
 

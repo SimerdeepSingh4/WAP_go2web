@@ -303,7 +303,7 @@ export default function ResellerUsers() {
             className="bg-green-700 text-white hover:bg-green-800 dark:bg-green-700 dark:text-white dark:hover:bg-green-800"
             title={`Log in as ${a.username}`}
             aria-label={`Log in as ${a.username}`}
-            disabled={isPreview || accountAccess.isPending || a.status !== "active" || a.isExpired}
+            disabled={isPreview || accountAccess.isPending || query.isPending}
             onClick={() => openUserAccount(a)}
           >
             <LogIn aria-hidden="true" />

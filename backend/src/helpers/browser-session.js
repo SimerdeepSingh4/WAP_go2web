@@ -41,7 +41,7 @@ export async function authenticateBrowserSession({ cookieToken, bearerToken, con
     if (isDelegated !== delegated || (context === "preview" && !decoded.isPreview) || (context === "impersonation" && !decoded.isImpersonation)) {
         throw rejection("The session does not match this account context. Please sign in again.");
     }
-    const session = await sessionModel.findOne({ tokenHash: tokenHash(token), expiresAt: { $gt: new Date() } });
+    const session = await sessionModel.findOne({ tokenHash: tokenHash(token), expiresAt: { $gt: new Date() } }).lean();
     if (!session || String(session.userId) !== String(decoded.userId || decoded.id)) throw rejection("Session is invalid or logged out. Please sign in again.");
     let parentSession;
     if (delegated) {
@@ -51,15 +51,15 @@ export async function authenticateBrowserSession({ cookieToken, bearerToken, con
         if (parentDecoded.isPreview || parentDecoded.isImpersonation || !decoded.parentSessionId || String(session.parentSessionId) !== decoded.parentSessionId) {
             throw rejection("This account access session must be reopened by its manager.");
         }
-        parentSession = await sessionModel.findOne({ _id: decoded.parentSessionId, tokenHash: tokenHash(cookieToken), expiresAt: { $gt: new Date() } });
+        parentSession = await sessionModel.findOne({ _id: decoded.parentSessionId, tokenHash: tokenHash(cookieToken), expiresAt: { $gt: new Date() } }).lean();
         if (!parentSession || String(parentSession.userId) !== String(decoded.originalAdmin?.id)) throw rejection("The signed-in manager has changed. Reopen account access.");
-        const parent = await userModel.findById(parentSession.userId).select("role status expiresAt");
-        const allowedRoles = context === "impersonation" ? ["Super Admin"] : ["Super Admin", "Reseller"];
+        const parent = await userModel.findById(parentSession.userId).select("role status expiresAt").lean();
+        const allowedRoles = ["Super Admin", "Reseller"];
         if (!parent || !allowedRoles.includes(parent.role) || parent.role !== decoded.originalAdmin.role || parent.status !== "active" || (parent.expiresAt && parent.expiresAt <= new Date())) {
             throw rejection("Your manager account can no longer access this session.");
         }
         if (context === "impersonation" && parent.role === "Reseller") {
-            const target = await userModel.findById(session.userId).select("role resellerId");
+            const target = await userModel.findById(session.userId).select("role resellerId").lean();
             if (!target || target.role !== "User" || String(target.resellerId || "") !== String(parent._id)) {
                 throw rejection("This user is no longer assigned to your reseller account.");
             }

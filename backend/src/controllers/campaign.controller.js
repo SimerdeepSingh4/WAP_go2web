@@ -12,11 +12,12 @@ import { notifyUser, notifyRole, notifyReseller } from "../services/socket.servi
 import { scheduleCampaignJob, cancelCampaignJob } from "../queues/campaign.queue.js";
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
-import { normalizeColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows } from "../../../shared/campaignSpreadsheet.js";
+import { normalizeColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
 import { campaignPublicStatus, publicCampaignView } from "../helpers/campaign-visibility.js";
+import { campaignReference } from "../helpers/campaign-reference.js";
 import { failureReportEntries, failureReportSheet } from "../../../shared/campaignFailure.js";
 import { campaignContactRows, initialCampaignReportRows, originalCampaignEntries, originalReportRowsByIndex, restoreOriginalCampaignEntries } from "../../../shared/campaignContacts.js";
 import { sanitizeRecipientInputAudit } from "../helpers/recipient-input-audit.js";
@@ -66,15 +67,17 @@ async function findCampaignForReport(req, id) {
     return { campaign };
 }
 
-async function restorePublishedSheetPhones(campaign, sheet) {
+async function restorePublishedSheetPhones(campaign, sheet, preloadedDraftRows = null) {
     if (!sheet || !Array.isArray(sheet.rows) || !sheet.rows.length) return sheet;
     const phoneColumnIds = (sheet.columns || [])
         .filter((column) => column.field === "phoneNumber")
         .map((column) => column.id);
 
-    const chunkedDraftRows = campaign.spreadsheetRevision > 0 || !campaign.recipientEntries?.length
-        ? await loadSpreadsheetRows(campaign._id, "draft")
-        : [];
+    const chunkedDraftRows = preloadedDraftRows !== null
+        ? preloadedDraftRows
+        : (campaign.spreadsheetRevision > 0 || !campaign.recipientEntries?.length
+            ? await loadSpreadsheetRows(campaign._id, "draft")
+            : []);
     let sourceRows = chunkedDraftRows?.length
         ? chunkedDraftRows
         : campaign.recipientEntries;
@@ -417,8 +420,7 @@ export const exportRecipientDraft = async (req, res) => {
             worksheet["!cols"] = rows[0].map((_, index) => ({ wch: index === 0 ? 10 : 24 }));
             xlsx.utils.book_append_sheet(workbook, worksheet, name);
         };
-        const header = ["Row", ...sheet.columns.map((column) => column.label)];
-        const values = (row) => [row.rowNumber, ...sheet.columns.map((column) => row.values[column.id] ?? "")];
+        const { header, formatRow: values } = buildFormattedReportTable(sheet);
         append("All recipients", [header, ...sheet.rows.map(values)]);
         append("Original upload", [["Row", "Phone number"], ...originalEntries.map((row) => [row.rowNumber, String(row.phoneNumber || "")])]);
         const byCard = new Map();
@@ -426,7 +428,7 @@ export const exportRecipientDraft = async (req, res) => {
             if (!byCard.has(row.tabKey)) byCard.set(row.tabKey, []);
             byCard.get(row.tabKey).push(row);
         }
-        append("Categories", [["Category", "Numbers", "Message status", "Credit treatment"], ...cards.map((card) => [card.label, byCard.get(card.key)?.length || 0, (card.deliveryStatus || (card.billingAction === "refund" ? "failed" : "delivered")) === "failed" ? "Failed" : "Delivered", card.billingAction === "refund" ? "Refunded" : "Charged"])]);
+        append("Categories", [["Category", "Numbers", "Delivery Status", "Credit Status"], ...cards.map((card) => [card.label, byCard.get(card.key)?.length || 0, (card.deliveryStatus || (card.billingAction === "refund" ? "failed" : "delivered")) === "failed" ? "Failed" : "Delivered", card.billingAction === "refund" ? "Refunded" : "Charged"])]);
         for (const card of cards) append(card.label, [header, ...(byCard.get(card.key) || []).map(values)]);
         const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -449,7 +451,7 @@ export const downloadRecipientReport = async (req, res) => {
                 : campaign.publishedSpreadsheet;
             const restoredSheet = await restorePublishedSheetPhones(campaign, { ...publishedMeta, rows: loadedRows });
             const sheet = campaign.maskReportNumbers !== false ? maskSheetPhoneNumbers(restoredSheet) : restoredSheet;
-            const rows = [["All index", ...sheet.columns.map((column) => column.label)], ...sheet.rows.map((row) => [row.rowNumber, ...sheet.columns.map((column) => row.values[column.id] ?? "")])];
+            const { rows } = buildFormattedReportTable(sheet);
             const buffer = makeWorkbookBuffer(rows, "Campaign Report");
             res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
             res.setHeader("Content-Disposition", 'attachment; filename="campaign-report.xlsx"');
@@ -1080,7 +1082,7 @@ export const getCampaigns = async (req, res) => {
         if (req.user.role === "Super Admin") {
             filter = {};
         } else if (req.user.role === "Reseller") {
-            const clientUsers = await userModel.find({ resellerId: req.user._id }).select("_id");
+            const clientUsers = await userModel.find({ resellerId: req.user._id }).select("_id").lean();
             const clientIds = clientUsers.map((u) => u._id);
             filter = {
                 userId: { $in: [req.user._id, ...clientIds] },
@@ -1093,12 +1095,14 @@ export const getCampaigns = async (req, res) => {
             .find(filter)
             .select("-recipientInputAudit -originalRecipients -recipients -recipientReport.records -recipientEntries -spreadsheetColumns -publishedSpreadsheet.rows -publishedSpreadsheet.columns -customRecipientTabs -deletedTabKeys -draftReportNotes -recipientCategoryLabels")
             .populate("userId", "username email role dp_img")
-            .sort({ createdAt: -1 });
+            .sort({ createdAt: -1 })
+            .lean();
+        const formatted = campaigns.map((c) => ({ ...c, id: String(c._id), campaignId: campaignReference(c._id) }));
 
         return res.status(200).json({
             success: true,
-            count: campaigns.length,
-            data: req.user.role === "Super Admin" ? campaigns : campaigns.map(publicCampaignView),
+            count: formatted.length,
+            data: req.user.role === "Super Admin" ? formatted : formatted.map(publicCampaignView),
         });
     } catch (error) {
         console.error("Get campaigns error:", error);
@@ -1121,7 +1125,8 @@ export const getCampaignById = async (req, res) => {
         const campaign = await campaignModel
             .findById(id)
             .populate("templateId", "title body")
-            .populate("userId", "username email role resellerId dp_img");
+            .populate("userId", "username email role resellerId dp_img")
+            .lean();
 
         if (!campaign) {
             return res.status(404).json({
@@ -1129,6 +1134,8 @@ export const getCampaignById = async (req, res) => {
                 success: false,
             });
         }
+        campaign.id = String(campaign._id);
+        campaign.campaignId = campaignReference(campaign._id);
 
         const isOwner = campaign.userId._id.toString() === req.user._id.toString();
         const isSuperAdmin = req.user.role === "Super Admin";
@@ -1144,13 +1151,18 @@ export const getCampaignById = async (req, res) => {
             });
         }
 
-        if (isSuperAdmin) {
-            if (campaign.spreadsheetRevision > 0 || !campaign.recipientEntries || campaign.recipientEntries.length === 0) {
-                const storedDraft = await loadSpreadsheetRows(campaign._id, "draft");
-                if (storedDraft && storedDraft.length > 0) {
-                    campaign.recipientEntries = storedDraft;
-                }
-            }
+        const isEditorView = req.query?.view === "editor" && isSuperAdmin;
+        const needsDraftChunks = Boolean(isSuperAdmin && (campaign.spreadsheetRevision > 0 || !campaign.recipientEntries?.length));
+        const needsPublishedChunks = Boolean(campaign.publishedSpreadsheet?.publishedAt && !isEditorView);
+
+        const [storedDraft, loadedPublishedRows, accountingResult] = await Promise.all([
+            needsDraftChunks ? loadSpreadsheetRows(campaign._id, "draft") : Promise.resolve(null),
+            needsPublishedChunks ? loadSpreadsheetRows(campaign._id, "published") : Promise.resolve(null),
+            getCampaignRefundAccounting(campaign, undefined, { strict: false }).catch((accErr) => ({ __error: accErr })),
+        ]);
+
+        if (isSuperAdmin && storedDraft && storedDraft.length > 0) {
+            campaign.recipientEntries = storedDraft;
         }
         // Initialize permanent row numbers for recipientEntries if not yet established
         if (!campaign.recipientEntries || campaign.recipientEntries.length === 0) {
@@ -1161,27 +1173,32 @@ export const getCampaignById = async (req, res) => {
             }
         }
 
-        if (campaign.publishedSpreadsheet?.publishedAt) {
-            const loadedRows = await loadSpreadsheetRows(campaign._id, "published");
-            const publishedMeta = campaign.publishedSpreadsheet?.toObject
-                ? campaign.publishedSpreadsheet.toObject()
-                : campaign.publishedSpreadsheet;
-            const restored = await restorePublishedSheetPhones(campaign, {
+        if (needsPublishedChunks) {
+            const publishedMeta = campaign.publishedSpreadsheet;
+            const sheetWithRows = {
                 columns: publishedMeta?.columns || [],
-                rows: loadedRows,
-            });
+                rows: loadedPublishedRows || [],
+            };
+            const restored = isSuperAdmin || campaign.maskReportNumbers === false
+                ? await restorePublishedSheetPhones(campaign, sheetWithRows, storedDraft ?? undefined)
+                : sheetWithRows;
             campaign.publishedSpreadsheet.rows = restored.rows;
         }
         if (isSuperAdmin) campaign.recipientEntries = restoreOriginalCampaignEntries(campaign);
-        const view = campaign.toObject ? campaign.toObject() : { ...campaign };
-        try {
-            const accounting = await getCampaignRefundAccounting(campaign, undefined, { strict: false });
-            view.settledRefundCredits = accounting.settled;
-            view.chargedCredits = accounting.charged;
-            view.netCredits = Math.max(0, accounting.charged - accounting.settled);
-            if (isSuperAdmin) view.refundAccounting = accounting;
-        } catch (accErr) {
-            console.warn(`[getCampaignById] Ledger reconciliation notice for ${campaign._id}:`, accErr.message);
+        const view = campaign;
+        if (isEditorView && Array.isArray(view.recipientEntries) && view.recipientEntries.length > 0 && view.status !== "failed") {
+            delete view.recipients;
+            delete view.originalRecipients;
+            if (view.recipientReport) view.recipientReport = { ...view.recipientReport, records: [] };
+        }
+        if (accountingResult && !accountingResult.__error) {
+            view.settledRefundCredits = accountingResult.settled;
+            view.chargedCredits = accountingResult.charged;
+            view.netCredits = Math.max(0, accountingResult.charged - accountingResult.settled);
+            if (isSuperAdmin) view.refundAccounting = accountingResult;
+        } else {
+            const accErr = accountingResult?.__error;
+            if (accErr) console.warn(`[getCampaignById] Ledger reconciliation notice for ${campaign._id}:`, accErr.message);
             view.settledRefundCredits = creditAmount(campaign.campaignSummary?.creditsRefunded || 0);
             view.chargedCredits = creditAmount(campaign.creditsDeducted || 0);
             view.netCredits = Math.max(0, view.chargedCredits - view.settledRefundCredits);

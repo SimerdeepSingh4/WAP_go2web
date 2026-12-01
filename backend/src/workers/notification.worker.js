@@ -3,12 +3,12 @@ import webpush from "web-push";
 import { Notification, NotificationEvent, PushDelivery, PushSubscription, NotificationPreference } from "../models/notification.model.js";
 import userModel from "../models/user.model.js";
 import sessionModel from "../models/session.model.js";
-import { deliverEvent, canDeliverNotification } from "../services/notification.service.js";
+import { deliverEvent, canDeliverNotification, purgeOldNotifications } from "../services/notification.service.js";
 import { roleBase } from "../helpers/notification-policy.js";
 import { getIO } from "../services/socket.service.js";
 import { deliverRechargeWhatsApp } from "../services/recharge-whatsapp.service.js";
 
-let timer, expiryTimer, running, expiryRunning, stopping = false;
+let timer, expiryTimer, running, expiryRunning, lastPurgeAt = 0, stopping = false;
 let vapidRejected = false;
 let lastVapidSignature = "";
 const retention = () => new Date(Date.now() + 7 * 86400000);
@@ -117,6 +117,10 @@ async function scanExpiry() {
                 const eventKey = `expiry:${kind}:${item._id}:${new Date(item.expiresAt).toISOString()}:${expired ? "expired" : "soon"}`;
                 await NotificationEvent.updateOne({ eventKey }, { $setOnInsert: { kind: "expiry", data: { userId: item._id, expired, kind, version: Date.now() } } }, { upsert: true });
             }
+        }
+        if (Date.now() - lastPurgeAt >= 5 * 60_000) {
+            await purgeOldNotifications();
+            lastPurgeAt = Date.now();
         }
     })();
     try { await expiryRunning; } catch (error) { console.error("Notification expiry scan:", error.message); }

@@ -41,6 +41,7 @@ test("middleware preserves read access and rejects workspace changes for both re
 
 test("blocked users can authenticate into their read-only workspace", async t => {
   const account = { _id: userId, username: "Customer", email: "customer@example.test", role: "User", status: "blocked", comparePassword: async () => true };
+  t.mock.method(User, "find", () => ({ select: async () => [account] }));
   t.mock.method(User, "findOne", () => ({ select: async () => account }));
   t.mock.method(Session, "deleteMany", async () => ({}));
   t.mock.method(Session, "find", () => ({ sort: async () => [] }));

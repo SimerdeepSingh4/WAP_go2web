@@ -28,17 +28,35 @@ before(async () => {
     await Promise.all([User.init(), Session.init(), AuditEvent.init(), AuditHead.init(), NotificationEvent.init()]);
     const hash = await bcrypt.hash(password, 4);
     for (const role of ["Super Admin", "Reseller", "User"]) {
-        const account = { _id: new mongoose.Types.ObjectId(), username: role, email: `${role.replace(/ /g, "")}@example.test`, role, status: "active", password: hash };
+        const account = {
+            _id: new mongoose.Types.ObjectId(),
+            username: role,
+            email: `${role.replace(/ /g, "")}@example.test`,
+            role,
+            status: "active",
+            password: hash,
+        };
         accounts[role] = account;
-        await User.collection.insertOne(account);
     }
+    accounts.User.resellerId = accounts.Reseller._id;
+    accounts.UnassignedUser = {
+        _id: new mongoose.Types.ObjectId(),
+        username: "UnassignedUser",
+        email: "UnassignedUser@example.test",
+        role: "User",
+        status: "active",
+        password: hash,
+    };
+    await User.collection.insertMany([accounts["Super Admin"], accounts.Reseller, accounts.User, accounts.UnassignedUser]);
     const app = express();
     app.use(express.json()); app.use(cookieParser()); app.use(protectBrowserRequest);
     app.use("/api/auth", authRouter);
-    app.post("/api/users/:id/impersonate", protect, startFullAccessImpersonation);
-    app.post("/api/users/:id/access", protect, impersonateUser);
-    app.post("/api/users/exit-preview", protect, exitPreviewMode);
-    app.post("/api/users/exit-impersonation", protect, exitFullAccessImpersonation);
+    const usersRouter = express.Router();
+    usersRouter.post("/:id/impersonate", protect, startFullAccessImpersonation);
+    usersRouter.post("/:id/access", protect, impersonateUser);
+    usersRouter.post("/exit-preview", protect, exitPreviewMode);
+    usersRouter.post("/exit-impersonation", protect, exitFullAccessImpersonation);
+    app.use("/api/users", usersRouter);
     app.post("/api/change", protect, (req, res) => { writes++; res.json({ userId: String(req.user._id) }); });
     server = createServer(app); sockets = initSocket(server);
     await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
@@ -217,4 +235,92 @@ test("login and /sessions enforce platformSettings maxAllowedDevices (5, 2) and 
     } finally {
         await PlatformSettings.deleteMany({ _id: "platform" });
     }
+});
+
+test("reseller full-access impersonation works for assigned users, authenticates sockets, and blocks unassigned users", async () => {
+    const reseller = await login("Reseller");
+    const forbidden = await request(`/api/users/${accounts.UnassignedUser._id}/impersonate`, { jar: reseller, method: "POST", body: {} });
+    assert.equal(forbidden.status, 403);
+
+    const access = await request(`/api/users/${accounts.User._id}/impersonate`, { jar: reseller, method: "POST", body: {} });
+    assert.equal(access.status, 200, JSON.stringify(access.body));
+    const token = access.body.token;
+
+    const handoffMe = await me({ jar: reseller, context: "impersonation", bearer: token });
+    assert.equal(handoffMe.status, 200, JSON.stringify(handoffMe.body));
+    assert.equal(handoffMe.body.user.isImpersonation, true);
+    assert.equal(handoffMe.body.user.role, "User");
+    assert.equal(handoffMe.body.user.originalAdmin.role, "Reseller");
+
+    const socket = connect(origin, {
+        transports: ["websocket"],
+        reconnection: false,
+        extraHeaders: { Cookie: reseller.cookie },
+        auth: {
+            token,
+            context: "impersonation",
+            accountId: String(accounts.User._id),
+            sessionId: handoffMe.body.currentSession.id,
+        },
+    });
+    try {
+        await new Promise((resolve, reject) => {
+            socket.once("connect", resolve);
+            socket.once("connect_error", reject);
+        });
+        assert.equal(sockets.sockets.sockets.get(socket.id).user.role, "User");
+    } finally {
+        socket.disconnect();
+    }
+
+    const ended = await request("/api/users/exit-impersonation", { jar: reseller, context: "impersonation", bearer: token, method: "POST", body: {} });
+    assert.equal(ended.status, 200);
+    assert.equal((await me({ jar: reseller, context: "impersonation", bearer: token })).status, 401);
+});
+
+test("managers can open blocked and expired accounts via impersonation handoff with read-only access and clean exit", async () => {
+    const admin = await login("Super Admin");
+    const reseller = await login("Reseller");
+    const blockedUser = {
+        _id: new mongoose.Types.ObjectId(),
+        username: "BlockedManagedUser",
+        email: "blocked-managed@example.test",
+        role: "User",
+        status: "blocked",
+        resellerId: accounts.Reseller._id,
+        password: accounts.User.password,
+    };
+    const expiredReseller = {
+        _id: new mongoose.Types.ObjectId(),
+        username: "ExpiredManagedReseller",
+        email: "expired-managed@example.test",
+        role: "Reseller",
+        status: "active",
+        expiresAt: new Date(Date.now() - 60_000),
+        password: accounts.Reseller.password,
+    };
+    await User.collection.insertMany([blockedUser, expiredReseller]);
+
+    const resellerAccess = await request(`/api/users/${blockedUser._id}/impersonate`, { jar: reseller, method: "POST", body: {} });
+    assert.equal(resellerAccess.status, 200, JSON.stringify(resellerAccess.body));
+    assert.equal(resellerAccess.body.user.isBlocked, true);
+    const blockedMe = await me({ jar: reseller, context: "impersonation", bearer: resellerAccess.body.token });
+    assert.equal(blockedMe.status, 200);
+    assert.equal(blockedMe.body.user.isImpersonation, true);
+    assert.equal(blockedMe.body.user.isBlocked, true);
+    const blockedWrite = await request("/api/change", { jar: reseller, context: "impersonation", bearer: resellerAccess.body.token, method: "POST", body: {} });
+    assert.equal(blockedWrite.status, 403);
+    assert.equal(blockedWrite.body.isAccountBlocked, true);
+    const blockedExit = await request("/api/users/exit-impersonation", { jar: reseller, context: "impersonation", bearer: resellerAccess.body.token, method: "POST", body: {} });
+    assert.equal(blockedExit.status, 200);
+
+    const adminAccess = await request(`/api/users/${expiredReseller._id}/impersonate`, { jar: admin, method: "POST", body: {} });
+    assert.equal(adminAccess.status, 200, JSON.stringify(adminAccess.body));
+    assert.equal(adminAccess.body.user.isExpired, true);
+    const expiredMe = await me({ jar: admin, context: "impersonation", bearer: adminAccess.body.token });
+    assert.equal(expiredMe.status, 200);
+    assert.equal(expiredMe.body.user.isImpersonation, true);
+    assert.equal(expiredMe.body.user.isExpired, true);
+    const expiredExit = await request("/api/users/exit-impersonation", { jar: admin, context: "impersonation", bearer: adminAccess.body.token, method: "POST", body: {} });
+    assert.equal(expiredExit.status, 200);
 });

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ExternalLink, FileText, Loader2 } from "lucide-react";
+import { ExternalLink, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { creditsApi } from "../services/credits.api";
 
 export default function PurchaseReceipt({ purchase, onLoaded }) {
@@ -48,7 +49,7 @@ export default function PurchaseReceipt({ purchase, onLoaded }) {
         ) : proof?.error ? (
           <p role="alert">{proof.notFound ? "Payment proof file was not found on this server." : "The payment proof could not be loaded."}</p>
         ) : !proof ? (
-          <p role="status"><Loader2 className="motion-safe:animate-spin" aria-hidden="true" /> Loading payment proof</p>
+          <Skeleton className="h-44 w-full rounded-xl" aria-label="Loading payment proof" />
         ) : proof.isImage ? (
           <img src={proof.url} alt="Submitted payment receipt" decoding="async" />
         ) : (

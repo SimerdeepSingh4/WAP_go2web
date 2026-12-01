@@ -36,6 +36,8 @@ window.addEventListener("error", (event) => {
 const queryClient = new QueryClient({
     defaultOptions: {
         queries: {
+            staleTime: 15_000,
+            gcTime: 10 * 60 * 1000,
             retry: 1,
             refetchOnWindowFocus: false,
         },

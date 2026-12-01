@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Copy, Download, Landmark, LoaderCircle, QrCode } from "lucide-react";
+import { Copy, Download, Landmark, QrCode } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "@/components/ui/toast";
 
 function PaymentDetail({ label, value, copy }) {
@@ -44,7 +45,7 @@ export default function RechargePaymentDetails({ quote }) {
     </div> : (upiId || hasBank) && <h3 className="text-sm font-semibold">{upiId ? "Pay with UPI" : "Bank transfer"}</h3>}
     {method === "upi" && uri ? <div className="recharge-upi">
       <div className="grid size-36 shrink-0 place-items-center overflow-hidden rounded-lg border bg-white">
-        {qr ? <img src={qr} width="144" height="144" alt="Scan to pay the quoted amount by UPI" /> : qr === null ? <LoaderCircle className="size-5 animate-spin text-gray-600" aria-label="Generating QR code" /> : <span className="p-3 text-center text-xs text-gray-700">QR unavailable. Use the UPI ID.</span>}
+        {qr ? <img src={qr} width="144" height="144" alt="Scan to pay the quoted amount by UPI" /> : qr === null ? <Skeleton className="size-36 rounded-lg" aria-label="Generating QR code" /> : <span className="p-3 text-center text-xs text-gray-700">QR unavailable. Use the UPI ID.</span>}
       </div>
       <div className="min-w-0 flex-1 space-y-2">
         <dl><PaymentDetail label="UPI ID" value={upiId} copy /><PaymentDetail label="Payee" value={payee} /></dl>

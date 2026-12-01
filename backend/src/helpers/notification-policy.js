@@ -3,6 +3,29 @@ import { publicAccountIdentity } from "./account-identity.js";
 export const notificationCategories = ["campaigns", "credits", "accounts", "system"];
 export const roleBase = (role) => role === "Super Admin" ? "/admin" : role === "Reseller" ? "/reseller" : "/user";
 
+export const DEFAULT_NOTIFICATION_RETENTION_DAYS = 30;
+export const DEFAULT_MAX_NOTIFICATIONS_PER_RECIPIENT = 200;
+
+export function notificationRetentionMs(overrideDays) {
+    const raw = overrideDays ?? process.env.NOTIFICATION_RETENTION_DAYS;
+    const parsed = Number(raw);
+    const days = Number.isFinite(parsed) && parsed >= 1 ? Math.min(365, parsed) : DEFAULT_NOTIFICATION_RETENTION_DAYS;
+    return Math.round(days * 86400000);
+}
+
+export function nextNotificationExpiry(fromMs = Date.now(), overrideDays) {
+    return new Date(fromMs + notificationRetentionMs(overrideDays));
+}
+
+export function maxNotificationsPerRecipient(overrideMax) {
+    const raw = overrideMax ?? process.env.NOTIFICATION_MAX_PER_USER;
+    const parsed = Number(raw);
+    if (Number.isInteger(parsed) && parsed >= 1) {
+        return Math.min(5000, parsed);
+    }
+    return DEFAULT_MAX_NOTIFICATIONS_PER_RECIPIENT;
+}
+
 export const notificationAttentionFilter = {
     $or: [{ itemType: "transaction", fieldKey: "REQUEST" }, { priority: "urgent" }],
 };

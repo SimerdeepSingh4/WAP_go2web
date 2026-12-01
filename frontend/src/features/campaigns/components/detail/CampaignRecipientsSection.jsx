@@ -15,6 +15,7 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { Skeleton } from "@/components/ui/skeleton";
 import {
   Dialog,
   DialogContent,
@@ -559,7 +560,15 @@ export default function CampaignRecipientsSection({
 
   return (
     <section className={reviewMode ? "relative w-full min-w-0 rounded-xl border border-border bg-card" : "portal-card relative overflow-hidden w-full"} aria-busy={isSaving}>
-      {isSaving && <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/60"><Loader2 className="size-6 animate-spin text-primary" /></div>}
+      {isSaving && (
+        <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/60 backdrop-blur-[1px]">
+          <div role="status" aria-label="Updating recipients" className="w-64 rounded-xl border border-border bg-card p-4 space-y-2.5 shadow-sm">
+            <Skeleton className="h-3.5 w-32" />
+            <Skeleton className="h-2.5 w-full rounded-full" />
+            <Skeleton className="h-2.5 w-3/4 rounded-full" />
+          </div>
+        </div>
+      )}
       {/* Top Header Section */}
       <div className={reviewMode ? "space-y-3 border-b border-border p-3 sm:p-4" : "p-5 border-b border-border space-y-4"}>
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -713,7 +722,7 @@ export default function CampaignRecipientsSection({
               Add numbers to {allTabs.find((tab) => tab.key === activeTab)?.label}
             </label>
             <span className="text-xs text-muted-foreground">
-              {allTabs.find((tab) => tab.key === activeTab)?.defaultBilling === "refund" ? "Refund credits" : "Keep charged"}
+              {allTabs.find((tab) => tab.key === activeTab)?.defaultBilling === "refund" ? "Refunded" : "Charged"}
             </span>
           </div>
           <textarea
@@ -785,7 +794,7 @@ export default function CampaignRecipientsSection({
                 </option>
                 {allTabs.map((t) => (
                   <option key={t.key} value={t.key}>
-                    {t.label} ({t.defaultBilling === "refund" ? "Refund" : "Keep charged"})
+                    {t.label} ({t.defaultBilling === "refund" ? "Refunded" : "Charged"})
                   </option>
                 ))}
               </select>
@@ -870,7 +879,7 @@ export default function CampaignRecipientsSection({
 
             <fieldset className="min-w-0 space-y-2.5">
               <legend className="text-sm font-medium text-foreground">
-                Credit treatment <span className="text-muted-foreground">*</span>
+                Credit status <span className="text-muted-foreground">*</span>
               </legend>
               <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
                 <label
@@ -888,7 +897,7 @@ export default function CampaignRecipientsSection({
                     className="sr-only"
                   />
                   <div className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                    <RotateCcw className="size-4 shrink-0 text-muted-foreground" /> Refund credits
+                    <RotateCcw className="size-4 shrink-0 text-muted-foreground" /> Refunded
                     <span aria-hidden="true" className={`ml-auto flex size-4 shrink-0 items-center justify-center rounded-full border ${newTabBilling === "refund" ? "border-primary bg-primary" : "border-input"}`}>
                       {newTabBilling === "refund" && <Check className="size-3 text-primary-foreground" />}
                     </span>
@@ -913,7 +922,7 @@ export default function CampaignRecipientsSection({
                     className="sr-only"
                   />
                   <div className="mb-2 flex items-center gap-2 text-sm font-medium text-foreground">
-                    <CheckCircle2 className="size-4 shrink-0 text-muted-foreground" /> Keep charged
+                    <CheckCircle2 className="size-4 shrink-0 text-muted-foreground" /> Charged
                     <span aria-hidden="true" className={`ml-auto flex size-4 shrink-0 items-center justify-center rounded-full border ${newTabBilling === "keep" ? "border-primary bg-primary" : "border-input"}`}>
                       {newTabBilling === "keep" && <Check className="size-3 text-primary-foreground" />}
                     </span>

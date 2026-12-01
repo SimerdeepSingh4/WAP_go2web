@@ -1,10 +1,86 @@
+export const REPORT_ROW_COLUMN_LABEL = "Row No.";
+
 export const BASE_COLUMNS = [
-  { id: "phoneNumber", label: "Phone number", letter: "A", field: "phoneNumber", width: 190 },
-  { id: "status", label: "Delivery status", letter: "B", field: "status", width: 150 },
-  { id: "category", label: "Category", letter: "C", field: "category", width: 170 },
-  { id: "billingAction", label: "Credit treatment", letter: "D", field: "billingAction", width: 150 },
+  { id: "phoneNumber", label: "Recipient Number", letter: "A", field: "phoneNumber", width: 190 },
+  { id: "status", label: "Delivery Status", letter: "B", field: "status", width: 150 },
+  { id: "category", label: "Failure Reason", letter: "C", field: "category", width: 170 },
+  { id: "billingAction", label: "Credit Status", letter: "D", field: "billingAction", width: 150 },
   { id: "notes", label: "Notes", letter: "E", field: "notes", width: 220 },
 ];
+
+const REPORT_COLUMN_LABELS = Object.freeze(
+  Object.fromEntries(BASE_COLUMNS.map((column) => [column.field, column.label]))
+);
+
+const FAILURE_REASON_ALIASES = new Map([
+  ["wrong numbers", "Invalid Number"],
+  ["wrong number", "Invalid Number"],
+  ["invalid number", "Invalid Number"],
+  ["not on whatsapp numbers", "Not on WhatsApp"],
+  ["not on whatsapp", "Not on WhatsApp"],
+]);
+
+/** Return the customer-facing header label for a report column (supports legacy saved sheets). */
+export function formatReportColumnLabel(column) {
+  const key = column?.field || column?.id;
+  if (key && REPORT_COLUMN_LABELS[key]) return REPORT_COLUMN_LABELS[key];
+  return String(column?.label || column?.id || "");
+}
+
+/** Format a delivery status code for report display and export. */
+export function formatReportDeliveryStatus(value) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (!normalized) return "";
+  if (normalized === "delivered") return "Delivered";
+  if (normalized === "failed" || normalized === "not_sent" || normalized === "not sent") return "Failed";
+  return normalized.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
+
+/** Format a failure reason (category) cell for report display and export. */
+export function formatReportFailureReason(value, row) {
+  const rowStatus = String(row?.status ?? row?.values?.status ?? "").trim().toLowerCase();
+  if (["delivered", "read"].includes(rowStatus)) return "\u2014";
+  const raw = String(value ?? "").trim();
+  if (!raw || raw === "\u2014" || raw === "-" || raw.toLowerCase() === "delivered / valid numbers") {
+    return "\u2014";
+  }
+  return FAILURE_REASON_ALIASES.get(raw.toLowerCase()) || raw;
+}
+
+/** Format a credit action (`keep` / `refund`) into `Charged` / `Refunded`. */
+export function formatReportCreditStatus(value) {
+  const normalized = String(value ?? "").trim().toLowerCase();
+  if (!normalized) return "";
+  if (["refund", "refunded", "refund credit", "refund credits"].includes(normalized)) return "Refunded";
+  if (["keep", "deduct", "charged", "keep charged"].includes(normalized)) return "Charged";
+  return String(value);
+}
+
+/** Format one cell in a campaign recipient report table or Excel sheet. */
+export function formatReportCellValue(column, value, row) {
+  const field = column?.field || column?.id;
+  if (field === "status") return formatReportDeliveryStatus(value || row?.status);
+  if (field === "category") return formatReportFailureReason(value, row);
+  if (field === "billingAction") return formatReportCreditStatus(value || row?.billingAction);
+  if (typeof value === "boolean") return value ? "Yes" : "No";
+  return value ?? "";
+}
+
+/** Build formatted headers and row matrices for report exports and previews. */
+export function buildFormattedReportTable(sheet) {
+  const columns = sheet?.columns || [];
+  const rows = sheet?.rows || [];
+  const header = [REPORT_ROW_COLUMN_LABEL, ...columns.map(formatReportColumnLabel)];
+  const formatRow = (row) => [
+    row?.rowNumber ?? "",
+    ...columns.map((column) => formatReportCellValue(column, row?.values?.[column.id] ?? "", row)),
+  ];
+  return {
+    header,
+    formatRow,
+    rows: [header, ...rows.map(formatRow)],
+  };
+}
 
 export function columnLetter(index) {
   let result = "";

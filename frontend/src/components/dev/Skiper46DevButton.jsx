@@ -4,6 +4,7 @@ import { useLocation, useNavigate } from "react-router";
 import { useAuthContext } from "@/features/auth/context/auth.context";
 import { useBranding } from "@/features/branding/context/branding-context";
 import { toast } from "@/components/ui/toast";
+import { Skeleton } from "@/components/ui/skeleton";
 import { X, GripHorizontal, Pin, Eye, EyeOff, Globe, MapPin, CheckCircle2, ExternalLink, HelpCircle } from "lucide-react";
 import { useReviewPins, useAllReviewPins, useCreatePin, useDeletePin, useResolvePin } from "@/features/review-pins/hooks/useReviewPins";
 import { useLeadDev } from "@/features/review-pins/lib/leadDev";
@@ -462,7 +463,7 @@ export default function ReviewPinsButton() {
                       <div className="bg-neutral-900/90 rounded-lg px-2.5 py-2 border border-neutral-800/80 flex items-center justify-between gap-2">
                         <span className="text-[11px] text-emerald-400 font-medium shrink-0">
                           {pinsLoading
-                            ? "Loading…"
+                            ? <Skeleton className="inline-block h-3.5 w-20 bg-neutral-800" aria-label="Loading pins" />
                             : pins.length === 0
                             ? "No pins yet"
                             : `${pins.length} pin${pins.length !== 1 ? "s" : ""} on this page`}
@@ -604,8 +605,8 @@ export default function ReviewPinsButton() {
                         style={{ maxHeight: 220 }}
                       >
                         {allPinsLoading ? (
-                          <div className="py-8 text-center text-neutral-500 text-[11px]">
-                            Loading all website pins…
+                          <div className="space-y-2 py-2" role="status" aria-label="Loading website pins">
+                            {[0, 1, 2].map((key) => <Skeleton key={key} className="h-10 w-full rounded-lg bg-neutral-800" />)}
                           </div>
                         ) : allPins.length === 0 ? (
                           <div className="py-8 text-center text-neutral-500 text-[11px]">

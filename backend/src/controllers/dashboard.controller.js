@@ -7,6 +7,7 @@ import contactModel from "../models/contact.model.js";
 import groupModel from "../models/group.model.js";
 import templateModel from "../models/template.model.js";
 import { categoryBalances } from "../helpers/credit-categories.js";
+import { campaignReference } from "../helpers/campaign-reference.js";
 
 /**
  * GET /api/dashboard/stats
@@ -82,7 +83,8 @@ export const getDashboardStats = async (req, res) => {
                     .select("campaignTitle totalRecipients status publicStatus publishedSpreadsheet.publishedAt campaignStartDate campaignSummary createdAt messageType")
                     .populate("userId", "username email role")
                     .sort({ createdAt: -1 })
-                    .limit(5),
+                    .limit(5)
+                    .lean(),
             ]);
 
             const walletTotals = walletSumResult[0] || {};
@@ -140,7 +142,7 @@ export const getDashboardStats = async (req, res) => {
                         totalGroups,
                         totalTemplates,
                     },
-                    recentCampaigns,
+                    recentCampaigns: recentCampaigns.map((c) => ({ ...c, id: String(c._id), campaignId: campaignReference(c._id) })),
                 },
             });
         }
@@ -154,8 +156,8 @@ export const getDashboardStats = async (req, res) => {
 
             const [clientUsers, myWallet, distributedResult, clientWalletsResult, receivedResult, thisMonthReceivedResult] =
                 await Promise.all([
-                    userModel.find({ resellerId: userId }).select("_id status"),
-                    walletModel.findOne({ userId }),
+                    userModel.find({ resellerId: userId }).select("_id status").lean(),
+                    walletModel.findOne({ userId }).lean(),
                     transactionModel.aggregate([
                         { $match: { fromUser: userId, type: "ALLOCATE" } },
                         { $group: { _id: null, total: { $sum: "$amount" } } },
@@ -231,7 +233,8 @@ export const getDashboardStats = async (req, res) => {
                     .select("campaignTitle totalRecipients status publicStatus publishedSpreadsheet.publishedAt campaignStartDate campaignSummary createdAt messageType")
                     .populate("userId", "username email role")
                     .sort({ createdAt: -1 })
-                    .limit(5),
+                    .limit(5)
+                    .lean(),
             ]);
 
             const myCategoryBalances = categoryBalances(myWallet);
@@ -303,7 +306,7 @@ export const getDashboardStats = async (req, res) => {
             totalTemplates,
             recentCampaigns,
         ] = await Promise.all([
-            walletModel.findOne({ userId }),
+            walletModel.findOne({ userId }).lean(),
             campaignModel.countDocuments({ userId }),
             campaignModel.aggregate([
                 { $match: { userId } },
@@ -331,7 +334,8 @@ export const getDashboardStats = async (req, res) => {
                 .find({ userId })
                 .select("campaignTitle totalRecipients status publicStatus publishedSpreadsheet.publishedAt campaignStartDate campaignSummary createdAt messageType")
                 .sort({ createdAt: -1 })
-                .limit(5),
+                .limit(5)
+                .lean(),
         ]);
 
         const userCategoryBalances = categoryBalances(userWallet);

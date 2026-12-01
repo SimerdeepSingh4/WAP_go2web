@@ -103,7 +103,7 @@ export function auditRequestContext(req, _res, next) {
 // the response. A crash leaves an explicit, inspectable unresolved intent.
 export async function auditAuthenticatedRequest(req, res, next) {
     if (!isAuditConfigured()) {
-        if (req.auditRequestId) res.setHeader("X-Request-Id", req.auditRequestId);
+        if (req.auditRequestId) res.setHeader?.("X-Request-Id", req.auditRequestId);
         return next();
     }
     if (["GET", "HEAD", "OPTIONS"].includes(req.method) && !["Super Admin", "Reseller"].includes(req.user?.role)) return next();

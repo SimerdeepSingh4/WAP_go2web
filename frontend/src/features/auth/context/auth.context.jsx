@@ -151,9 +151,13 @@ export const AuthProvider = ({ children }) => {
         };
         const handleBrowserChange = () => { void synchronize(true); };
         const recheck = () => {
-            // Signed-out pages stay idle. Initial load, explicit login/retry and
-            // browser-session notifications still verify a new session.
-            if (document.visibilityState !== "hidden" && queryClient.getQueryData(["authUser"])) {
+            // Signed-out pages stay idle; throttle visibility/focus rechecks to 30s.
+            const state = queryClient.getQueryState(["authUser"]);
+            if (
+                document.visibilityState !== "hidden" &&
+                state?.data &&
+                Date.now() - (state.dataUpdatedAt || 0) >= 30_000
+            ) {
                 void queryClient.invalidateQueries({ queryKey: ["authUser"] });
             }
         };

@@ -2,6 +2,7 @@ import TransactionAmount from "@/features/credits/components/TransactionAmount";
 import { Link } from "react-router";
 import { Building2, ClipboardList, Megaphone, Users, Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ListSkeleton, TableSkeleton } from "@/components/ui/page-skeletons";
 import { DataTable, QueryState, StatusBadge } from "@/features/dashboard/components/shared";
 import { dateTime, number, ownerName } from "@/lib/format";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -26,7 +27,14 @@ export function RecentCampaigns({ query, base, pendingOnly = false, showOwner = 
   const title = pendingOnly ? "Awaiting review" : "Recent campaigns";
   return <section className="dashboard-section">
     <div className="dashboard-section-heading">{pendingOnly || cards ? <PanelTitle icon={pendingOnly ? ClipboardList : Megaphone}>{title}</PanelTitle> : <h2>{title}</h2>}<Button variant="outline" size="sm" className="panel-action-button panel-action-campaigns" nativeButton={false} render={<Link to={`${base}/campaigns${pendingOnly ? "?status=pending" : ""}`} />}>View all</Button></div>
-    <QueryState query={query} empty={!rows.length} emptyTitle={pendingOnly ? "No campaigns awaiting review" : "No campaigns yet"} emptyDescription={pendingOnly ? "New submissions will appear here." : "Create your first campaign to get started."} emptyAction={!pendingOnly && <Button nativeButton={false} render={<Link to={`${base}/campaigns/create`} />}>Create campaign</Button>}>
+    <QueryState
+      query={query}
+      skeleton={pendingOnly || cards ? <ListSkeleton count={4} /> : <TableSkeleton rows={4} showFilters={false} />}
+      empty={!rows.length}
+      emptyTitle={pendingOnly ? "No campaigns awaiting review" : "No campaigns yet"}
+      emptyDescription={pendingOnly ? "New submissions will appear here." : "Create your first campaign to get started."}
+      emptyAction={!pendingOnly && <Button nativeButton={false} render={<Link to={`${base}/campaigns/create`} />}>Create campaign</Button>}
+    >
       {pendingOnly || cards ? (
         <ul className="overview-review-list">
           {rows.map(campaign => (
@@ -57,7 +65,7 @@ export function AccountList({ query, base, role }) {
   const accountPath = base + (role === "Reseller" ? "/resellers" : "/users");
   return <section className="dashboard-section">
     <div className="dashboard-section-heading"><PanelTitle icon={role === "Reseller" ? Building2 : Users}>{role === "Reseller" ? "Resellers" : "Your users"}</PanelTitle><Button variant="outline" size="sm" className="panel-action-button panel-action-accounts" nativeButton={false} render={<Link to={accountPath} />}>Manage</Button></div>
-    <QueryState query={query} empty={!accounts.length} emptyTitle={`No ${role === "Reseller" ? "resellers" : "users"} yet`} emptyDescription={`Add a ${role.toLowerCase()} to allocate credits.`} emptyAction={<Button variant="outline" className="panel-action-button panel-action-accounts" nativeButton={false} render={<Link to={accountPath} />}>Manage {role === "Reseller" ? "resellers" : "users"}</Button>}>
+    <QueryState query={query} skeleton={<ListSkeleton count={4} />} empty={!accounts.length} emptyTitle={`No ${role === "Reseller" ? "resellers" : "users"} yet`} emptyDescription={`Add a ${role.toLowerCase()} to allocate credits.`} emptyAction={<Button variant="outline" className="panel-action-button panel-action-accounts" nativeButton={false} render={<Link to={accountPath} />}>Manage {role === "Reseller" ? "resellers" : "users"}</Button>}>
       <ul className="overview-reseller-list">
           {accounts.slice(0, 5).map(account => (
             <li key={account._id || account.email}>
@@ -91,6 +99,7 @@ export function RecentTransactions({ query, base }) {
       </div>
       <QueryState
         query={query}
+        skeleton={<TableSkeleton rows={4} showFilters={false} />}
         empty={!rows.length}
         emptyTitle="No transactions recorded"
         emptyDescription="Credit allocations and adjustments will appear here."

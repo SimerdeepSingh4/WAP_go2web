@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useAdminQuery } from "../hooks/useAdmin";
 import { QueryState, StatusBadge } from "../../dashboard/components/shared";
+import { DetailSkeleton } from "@/components/ui/page-skeletons";
 import { dateTime, number, ownerName, published, statusLabels, validateReport } from "../../../lib/format";
 import ActionForm from "./ActionForm";
 import { CampaignMessage, CampaignMedia } from "@/features/campaigns/components/detail/CampaignContent";
@@ -157,7 +158,7 @@ export default function CampaignDetail({ id, initialReport, initialStatus, onClo
             <SheetDescription>Review campaign content, progress, and reported results.</SheetDescription>
           </SheetHeader>
           <div className="detail-sheet-body space-y-6">
-            <QueryState query={query}>
+            <QueryState query={query} skeleton={<DetailSkeleton />}>
               {campaign && (
                 <>
                   <div className="flex flex-wrap items-center justify-between gap-3">

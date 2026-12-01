@@ -1,7 +1,7 @@
 import userModel from "../models/user.model.js";
 import Transaction from "../models/transaction.model.js";
-import { Notification, NotificationPreference, PushSubscription, PushDelivery } from "../models/notification.model.js";
-import { formatNotification, getNotificationGroup, managesUser, mayReadNotification, sameId, notificationPriority } from "../helpers/notification-policy.js";
+import { Notification, NotificationEvent, NotificationPreference, PushSubscription, PushDelivery } from "../models/notification.model.js";
+import { formatNotification, getNotificationGroup, managesUser, maxNotificationsPerRecipient, mayReadNotification, nextNotificationExpiry, notificationPriority, notificationRetentionMs, sameId } from "../helpers/notification-policy.js";
 import { notifyUser } from "./socket.service.js";
 
 export async function notificationScope(user) {
@@ -25,6 +25,91 @@ export async function notificationScope(user) {
         }
     } else filter.managed = false;
     return filter;
+}
+
+export async function pruneRecipientNotifications(recipientId, maxCount = maxNotificationsPerRecipient()) {
+    if (!recipientId || !Number.isInteger(maxCount) || maxCount < 1) return 0;
+    const stale = await Notification.find({ recipientId })
+        .sort({ createdAt: -1, _id: -1 })
+        .skip(maxCount)
+        .select("_id")
+        .lean();
+    if (!stale.length) return 0;
+    const ids = stale.map((item) => item._id);
+    const result = await Notification.deleteMany({ _id: { $in: ids } });
+    await PushDelivery.deleteMany({ notificationId: { $in: ids } });
+    if (result.deletedCount) notifyUser(String(recipientId), "NOTIFICATIONS_CHANGED", {});
+    return result.deletedCount || 0;
+}
+
+export async function purgeOldNotifications({ now = new Date(), retentionDays, maxPerRecipient = maxNotificationsPerRecipient() } = {}) {
+    const cutoff = new Date(now.getTime() - notificationRetentionMs(retentionDays));
+    const expired = await Notification.find({
+        $or: [{ expiresAt: { $lte: now } }, { createdAt: { $lte: cutoff } }],
+    })
+        .select("_id recipientId")
+        .lean();
+
+    let deletedExpired = 0;
+    if (expired.length) {
+        const ids = expired.map((item) => item._id);
+        const affectedRecipients = [...new Set(expired.map((item) => String(item.recipientId)))];
+        const res = await Notification.deleteMany({ _id: { $in: ids } });
+        deletedExpired = res.deletedCount || 0;
+        await PushDelivery.deleteMany({ notificationId: { $in: ids } });
+        for (const recipientId of affectedRecipients) {
+            notifyUser(recipientId, "NOTIFICATIONS_CHANGED", {});
+        }
+    }
+
+    await Promise.all([
+        NotificationEvent.deleteMany({ expiresAt: { $lte: now } }),
+        PushDelivery.deleteMany({ expiresAt: { $lte: now } }),
+    ]);
+
+    let deletedOverflow = 0;
+    if (Number.isInteger(maxPerRecipient) && maxPerRecipient >= 1) {
+        const overflowing = await Notification.aggregate([
+            { $group: { _id: "$recipientId", count: { $sum: 1 } } },
+            { $match: { count: { $gt: maxPerRecipient } } },
+        ]);
+        for (const entry of overflowing) {
+            deletedOverflow += await pruneRecipientNotifications(entry._id, maxPerRecipient);
+        }
+    }
+
+    return { deletedExpired, deletedOverflow };
+}
+
+export async function upsertRecipientNotification({ recipientId, groupKey, payload }) {
+    const now = new Date();
+    const notification = await Notification.findOneAndUpdate(
+        { recipientId, groupKey },
+        {
+            $set: {
+                ...payload,
+                recipientId,
+                groupKey,
+                readAt: null,
+                archivedAt: null,
+                createdAt: now,
+                expiresAt: nextNotificationExpiry(now.getTime()),
+            },
+        },
+        { upsert: true, returnDocument: "after" }
+    ).lean();
+    if (!notification) return null;
+
+    await pruneRecipientNotifications(recipientId);
+    notifyUser(String(recipientId), "NOTIFICATION_CREATED", {
+        id: notification._id,
+        title: notification.title,
+        body: notification.body,
+        groupKey: notification.groupKey,
+        toastId: `notification-${notification._id}`,
+        version: notification.version,
+    });
+    return notification;
 }
 
 export async function canDeliverNotification(notification, user) {
@@ -144,6 +229,7 @@ export async function deliverEvent(event) {
                     readAt: null,          // Mark unread
                     archivedAt: null,      // Restore if archived
                     createdAt: new Date(),  // Move to top of inbox
+                    expiresAt: nextNotificationExpiry(),
                     subjectUserId: subject?._id,
                     managed,
                     recipientRole: user.role,
@@ -191,6 +277,7 @@ export async function deliverEvent(event) {
                             readAt: null,
                             archivedAt: null,
                             createdAt: new Date(),
+                            expiresAt: nextNotificationExpiry(),
                         }
                     },
                     { upsert: true, returnDocument: "after" }
@@ -205,6 +292,8 @@ export async function deliverEvent(event) {
         }
 
         if (!notification) continue;
+
+        await pruneRecipientNotifications(user._id);
 
         // Re-emission is safe: clients deduplicate by notification ID and fetch
         // the authoritative list/count after reconnecting.
