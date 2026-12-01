@@ -1091,12 +1091,30 @@ export const getCampaigns = async (req, res) => {
             filter = { userId: req.user._id };
         }
 
-        const campaigns = await campaignModel
+        const rawStatus = typeof req.query?.status === "string" ? req.query.status.trim() : "";
+        if (rawStatus) {
+            const allowedStatuses = new Set(["draft", "scheduled", "pending", "ongoing", "completed", "sent", "paused", "stopped", "failed"]);
+            const statuses = rawStatus.split(",").map((s) => s.trim()).filter((s) => allowedStatuses.has(s));
+            if (statuses.length) {
+                const statusExpr = statuses.length === 1 ? statuses[0] : { $in: statuses };
+                if (req.user.role === "Super Admin") {
+                    filter.status = statusExpr;
+                } else {
+                    filter.$or = [{ publicStatus: statusExpr }, { publicStatus: null, status: statusExpr }, { publicStatus: { $exists: false }, status: statusExpr }];
+                }
+            }
+        }
+
+        const parsedLimit = Number(req.query?.limit);
+        const limitNum = Number.isInteger(parsedLimit) && parsedLimit >= 1 ? Math.min(200, parsedLimit) : 0;
+
+        let query = campaignModel
             .find(filter)
             .select("-recipientInputAudit -originalRecipients -recipients -recipientReport.records -recipientEntries -spreadsheetColumns -publishedSpreadsheet.rows -publishedSpreadsheet.columns -customRecipientTabs -deletedTabKeys -draftReportNotes -recipientCategoryLabels")
             .populate("userId", "username email role dp_img")
-            .sort({ createdAt: -1 })
-            .lean();
+            .sort({ createdAt: -1 });
+        if (limitNum > 0) query = query.limit(limitNum);
+        const campaigns = await query.lean();
         const formatted = campaigns.map((c) => ({ ...c, id: String(c._id), campaignId: campaignReference(c._id) }));
 
         return res.status(200).json({

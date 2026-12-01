@@ -1,6 +1,5 @@
 import { Suspense, lazy } from "react";
 import { createBrowserRouter, Navigate, useParams, useLocation, Outlet } from "react-router";
-import LoginPage from "./features/auth/pages/Login.jsx";
 import { useAuth } from "./features/auth/hooks/useAuth.js";
 import RoleRoute from "./components/guards/RoleRoute.jsx";
 import PreviewBanner from "./components/guards/PreviewBanner.jsx";
@@ -9,6 +8,7 @@ import AdminAccess from "./features/admin/guards/AdminAccess.jsx";
 import { AuthPageSkeleton, WorkspaceSkeleton } from "./components/ui/page-skeletons.jsx";
 import { routeLoaders } from "./lib/routeLoaders.js";
 
+const LoginPage = lazy(routeLoaders.LoginPage);
 const Skiper46DevButton = lazy(routeLoaders.Skiper46DevButton);
 const ImpersonationHandoff = lazy(routeLoaders.ImpersonationHandoff);
 const AdminLayout = lazy(routeLoaders.AdminLayout);

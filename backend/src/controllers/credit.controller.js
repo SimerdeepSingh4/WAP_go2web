@@ -7,7 +7,7 @@ import transactionModel from "../models/transaction.model.js";
 import userModel from "../models/user.model.js";
 import { creditAmount as normalizeCreditAmount, creditsForCount, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession } from "../helpers/credit-operation.js";
-import { transactionObjectId } from "../helpers/transaction-reference.js";
+import { transactionObjectId, transactionReference } from "../helpers/transaction-reference.js";
 import { publicAccountIdentity } from "../helpers/account-identity.js";
 import { recordSupportAction, publishSupportAction } from "../helpers/support-action.js";
 import { processNotificationWork } from "../workers/notification.worker.js";
@@ -717,37 +717,53 @@ export async function getTransactions(req, res) {
             return res.status(403).json({ success: false, message: "You cannot access credit transactions." });
         }
 
-        const total = await transactionModel.countDocuments(filter);
-        const ledgerTotal = await transactionModel.countDocuments({
-            ...(filter.category !== undefined ? { category: filter.category } : {}),
-            ...scopeFilter,
-            type: { $ne: "REQUEST" },
-        });
+        const skipTotals = req.query.skipTotals === "true";
+        const [total, ledgerTotal, transactions] = await Promise.all([
+            skipTotals ? Promise.resolve(null) : transactionModel.countDocuments(filter),
+            skipTotals
+                ? Promise.resolve(null)
+                : transactionModel.countDocuments({
+                      ...(filter.category !== undefined ? { category: filter.category } : {}),
+                      ...scopeFilter,
+                      type: { $ne: "REQUEST" },
+                  }),
+            transactionModel
+                .find(filter)
+                .populate("fromUser", "username email role")
+                .populate("toUser", "username email role ratePerMsg")
+                .populate("performedBy", "username email role")
+                .sort({ createdAt: -1 })
+                .skip((pageNum - 1) * limitNum)
+                .limit(limitNum)
+                .lean(),
+        ]);
 
-        const transactions = await transactionModel
-            .find(filter)
-            .populate("fromUser", "username email role")
-            .populate("toUser", "username email role ratePerMsg")
-            .populate("performedBy", "username email role")
-            .sort({ createdAt: -1 })
-            .skip((pageNum - 1) * limitNum)
-            .limit(limitNum);
+        const formattedTransactions = transactions.map((tx) => {
+            const base = {
+                ...tx,
+                id: String(tx._id),
+                transactionId: transactionReference(tx._id),
+            };
+            if (req.user.role === "Super Admin") return base;
+            for (const field of ["fromUser", "toUser", "performedBy"]) {
+                base[field] = publicAccountIdentity(base[field], req.user.role);
+            }
+            return base;
+        });
 
         return res.status(200).json({
             success: true,
-            transactions: req.user.role === "Super Admin" ? transactions : transactions.map(transaction => {
-                const view = transaction.toJSON();
-                for (const field of ["fromUser", "toUser", "performedBy"]) {
-                    view[field] = publicAccountIdentity(view[field], req.user.role);
-                }
-                return view;
-            }),
+            transactions: formattedTransactions,
             pagination: {
                 page: pageNum,
                 limit: limitNum,
-                total,
-                ledgerTotal,
-                totalPages: Math.ceil(total / limitNum),
+                ...(skipTotals
+                    ? {}
+                    : {
+                          total,
+                          ledgerTotal,
+                          totalPages: Math.ceil(total / limitNum),
+                      }),
             },
         });
     } catch (error) {

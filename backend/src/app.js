@@ -30,7 +30,7 @@ import reviewPinRouter from "./routes/reviewPin.routes.js";
 import numberFilteringRouter from "./routes/number-filtering.routes.js";
 import redisClient from "./config/redis.js";
 import { setRateLimitRedisClient } from "./middlewares/rate-limit.middleware.js";
-import { compressionMiddleware } from "./middlewares/compression.middleware.js";
+import { compressionMiddleware, createHtmlCacheResponder, createStaticGzipCache } from "./middlewares/compression.middleware.js";
 import { apiNotFoundHandler, BULK_JSON_LIMIT, DEFAULT_JSON_LIMIT, errorHandler } from "./middlewares/error-handler.middleware.js";
 
 setRateLimitRedisClient(redisClient);
@@ -55,10 +55,10 @@ app.use("/api/campaigns", bulkJsonParser);
 app.use("/api/number-filtering", bulkJsonParser);
 app.use("/api/contacts", bulkJsonParser);
 app.use(express.json({ limit: DEFAULT_JSON_LIMIT }));
-app.use(morgan("dev"));
 app.use(express.urlencoded({ extended: true, limit: DEFAULT_JSON_LIMIT }));
 app.use(cookieParser());
 app.use(compressionMiddleware);
+app.use("/api", morgan(process.env.NODE_ENV === "production" ? "tiny" : "dev"));
 app.use("/api", protectBrowserRequest);
 
 app.use("/uploads", uploadsStatic(path.join(process.cwd(), "uploads")));
@@ -100,11 +100,12 @@ const frontendDist = possibleDistPaths.find((p) => fs.existsSync(p));
 
 if (frontendDist && fs.existsSync(path.join(frontendDist, "index.html"))) {
     console.log(`[Static Server] Serving frontend SPA from: ${frontendDist}`);
+    const sendIndexHtml = createHtmlCacheResponder(path.join(frontendDist, "index.html"));
 
-    // 1. Serve hashed asset chunks with long-term caching; return 404 if old chunk no longer exists
+    // 1. Serve hashed asset chunks from a pre-compressed memory cache with long-term caching; return 404 if missing
     const assetsDir = path.join(frontendDist, "assets");
     if (fs.existsSync(assetsDir)) {
-        app.use("/assets", express.static(assetsDir, {
+        app.use("/assets", createStaticGzipCache(assetsDir, { cacheControl: "public, max-age=31536000, immutable" }), express.static(assetsDir, {
             maxAge: "1y",
             immutable: true,
             fallthrough: false,
@@ -112,19 +113,22 @@ if (frontendDist && fs.existsSync(path.join(frontendDist, "index.html"))) {
     }
 
     // 2. Serve root static files (favicon, logos, etc.)
+    app.get("/", sendIndexHtml);
     app.use(express.static(frontendDist, {
+        index: false,
         setHeaders: (res, filePath) => {
-            if (filePath.endsWith("index.html")) {
+            if (filePath.endsWith("index.html") || filePath.endsWith("notification-sw.js")) {
                 res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+            } else if (/\.(?:webp|png|jpe?g|svg|ico|woff2?)$/i.test(filePath)) {
+                res.setHeader("Cache-Control", "public, max-age=86400");
             }
         },
     }));
 
     // 3. Handle SPA client-side routing: never fallback for missing static assets/chunks
     app.use((req, res, next) => {
-        if (req.method === "GET" && !req.path.startsWith("/api") && !req.path.startsWith("/uploads") && !req.path.startsWith("/health") && !req.path.startsWith("/assets")) {
-            res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
-            return res.sendFile(path.join(frontendDist, "index.html"));
+        if ((req.method === "GET" || req.method === "HEAD") && !req.path.startsWith("/api") && !req.path.startsWith("/uploads") && !req.path.startsWith("/health") && !req.path.startsWith("/assets")) {
+            return sendIndexHtml(req, res);
         }
         next();
     });

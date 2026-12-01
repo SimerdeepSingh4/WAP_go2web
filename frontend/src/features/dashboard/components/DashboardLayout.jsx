@@ -4,6 +4,7 @@ import ThemeToggle from "../../branding/components/ThemeToggle";
 import HelpMenu from "./HelpMenu";
 import Breadcrumbs from "@/components/navigation/Breadcrumbs";
 import { Suspense, useState } from "react";
+import { MotionConfig } from "motion/react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
 import { LayoutDashboard, Megaphone, Users, Building2, Wallet, ReceiptText, Settings, LogOut, ChevronDown, PanelLeftClose, PanelLeftOpen, Bell, HelpCircle, ShieldCheck, ListFilter, X } from "lucide-react";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -189,6 +190,7 @@ export default function DashboardLayout({ role }) {
   if (user?.role !== role) return <Navigate to={rolePaths[user?.role] || "/login"} replace />;
 
   return (
+    <MotionConfig reducedMotion="user" transition={{ duration: 0.2, ease: "easeInOut" }}>
     <div className="admin-portal dashboard-portal" data-role={role} data-page={pathname}>
       {role !== "Super Admin" && <PreviewBanner />}
       <a href="#dashboard-main" className="portal-skip-link">Skip to content</a>
@@ -291,5 +293,6 @@ export default function DashboardLayout({ role }) {
         </SidebarProvider>
       </TooltipProvider>
     </div>
+    </MotionConfig>
   );
 }

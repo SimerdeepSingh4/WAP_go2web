@@ -131,7 +131,15 @@ export async function deleteBrandLogoFile(userId, logoUrl) {
     }
 }
 
+const brandingCache = new Map();
+const BRANDING_CACHE_TTL_MS = 30_000;
+
+export function invalidateBrandingCache() {
+    brandingCache.clear();
+}
+
 function broadcastBrandingUpdate(user) {
+    invalidateBrandingCache();
     notifyUser(user._id, "WHITE_LABEL_BRANDING_UPDATED", {
         whiteLabel: user.whiteLabel,
     });
@@ -160,7 +168,7 @@ async function getPlatformBranding() {
         $or: ["brandName", "logoUrl", ...Object.keys(BRAND_COLOR_FIELDS)].map(key => ({
             ["whiteLabel." + key]: { $exists: true, $nin: ["", null] },
         })),
-    }).select("whiteLabel");
+    }).select("whiteLabel").lean();
     const wl = superAdmin?.whiteLabel;
     if (!wl) return DEFAULT_BRANDING;
     return {
@@ -180,46 +188,64 @@ export async function resolveBranding(req, res) {
     try {
         const hostHeader = req.query.host || req.headers.host || "";
         const candidates = resolveBrandingCandidates(req.query.subdomain, hostHeader);
+        const cacheKey = `${mongoose.connection?.id ?? 0}:${candidates.join("|")}`;
+        const cached = brandingCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+            res.setHeader?.("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+            return res.status(200).json({ success: true, branding: cached.branding });
+        }
+
+        let resolvedBranding;
+        let cacheUntil = Date.now() + BRANDING_CACHE_TTL_MS;
 
         if (!candidates.length) {
-            return res.status(200).json({ success: true, branding: await getPlatformBranding() });
-        }
+            resolvedBranding = await getPlatformBranding();
+        } else {
+            const candidateSubdomain = candidates[0];
+            const now = new Date();
+            const reseller = await userModel.findOne({
+                role: "Reseller",
+                status: "active",
+                "whiteLabel.enabled": true,
+                "whiteLabel.subdomain": candidates.length === 1 ? candidates[0] : { $in: candidates },
+                $or: [
+                    { "whiteLabel.expiresAt": null },
+                    { "whiteLabel.expiresAt": { $gt: now } },
+                ],
+            }).select("username companyName whiteLabel").lean();
 
-        const candidateSubdomain = candidates[0];
-        const now = new Date();
-        const reseller = await userModel.findOne({
-            role: "Reseller",
-            status: "active",
-            "whiteLabel.enabled": true,
-            "whiteLabel.subdomain": candidates.length === 1 ? candidates[0] : { $in: candidates },
-            $or: [
-                { "whiteLabel.expiresAt": null },
-                { "whiteLabel.expiresAt": { $gt: now } },
-            ],
-        }).select("username companyName whiteLabel");
-
-        if (!reseller) {
-            return res.status(200).json({
-                success: true,
-                branding: {
+            if (!reseller) {
+                resolvedBranding = {
                     ...await getPlatformBranding(),
                     subdomain: candidateSubdomain,
-                },
-            });
+                };
+            } else {
+                const wl = reseller.whiteLabel || {};
+                if (wl.expiresAt) {
+                    const exp = new Date(wl.expiresAt).getTime();
+                    if (Number.isFinite(exp)) cacheUntil = Math.min(cacheUntil, exp);
+                }
+                resolvedBranding = {
+                    isWhiteLabeled: true,
+                    subdomain: wl.subdomain,
+                    brandName: wl.brandName || reseller.companyName || reseller.username || "Promotion",
+                    logoUrl: wl.logoUrl || DEFAULT_BRANDING.logoUrl,
+                    ...brandColors(wl),
+                    resellerId: reseller._id,
+                };
+            }
         }
 
-        const wl = reseller.whiteLabel || {};
-        return res.status(200).json({
-            success: true,
-            branding: {
-                isWhiteLabeled: true,
-                subdomain: wl.subdomain,
-                brandName: wl.brandName || reseller.companyName || reseller.username || "Promotion",
-                logoUrl: wl.logoUrl || DEFAULT_BRANDING.logoUrl,
-                ...brandColors(wl),
-                resellerId: reseller._id,
-            },
-        });
+        if (cacheUntil > Date.now()) {
+            if (brandingCache.size >= 200) {
+                const oldest = brandingCache.keys().next().value;
+                if (oldest) brandingCache.delete(oldest);
+            }
+            brandingCache.set(cacheKey, { branding: resolvedBranding, expiresAt: cacheUntil });
+        }
+
+        res.setHeader?.("Cache-Control", "public, max-age=30, stale-while-revalidate=60");
+        return res.status(200).json({ success: true, branding: resolvedBranding });
     } catch (error) {
         console.error("resolveBranding error:", error);
         return res.status(500).json({

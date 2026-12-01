@@ -10,7 +10,7 @@ import { notifyRole } from "../services/socket.service.js";
 
 const owner = randomUUID();
 const HOUR = 3600000;
-let timer, running, stopped = true;
+let timer, bootTimer, running, stopped = true;
 export async function requestCreditFullScan(session = null) {
     await CreditAuditState.updateOne({ _id: "monitor" }, { $setOnInsert: { scanState: "idle", nextFullScanAt: new Date(0) } }, { upsert: true, session });
     const state = await CreditAuditState.findOneAndUpdate({ _id: "monitor", scanState: { $in: ["idle", "failed"] } }, { $set: { scanState: "pending", scanRequestedAt: new Date(), error: null } }, { returnDocument: "after", session }).lean();
@@ -91,8 +91,10 @@ export function startCreditReconciliationWorker() {
         if (stopped || running) return;
         running = runCreditCheckCycle().catch(() => {}).finally(() => { running = null; });
     };
-    timer = setInterval(tick, 5000); timer.unref?.(); tick();
+    timer = setInterval(tick, 15000); timer.unref?.();
+    // Defer initial scan briefly so server cold start serves first HTTP requests unimpeded.
+    bootTimer = setTimeout(tick, 3000); bootTimer.unref?.();
 }
 export async function closeCreditReconciliationWorker() {
-    stopped = true; if (timer) clearInterval(timer); timer = null; if (running) await running;
+    stopped = true; if (timer) clearInterval(timer); if (bootTimer) clearTimeout(bootTimer); timer = null; bootTimer = null; if (running) await running;
 }

@@ -10,9 +10,9 @@ import { RecentCampaigns, AccountList, RecentTransactions } from "@/features/das
 
 export default function Overview() {
   const overview = useAdminQuery("overview");
-  const campaignsQuery = useAdminQuery("campaigns");
-  const accountsQuery = useAdminQuery("accounts");
-  const transactionsQuery = useAdminQuery("transactions", { limit: 5 });
+  const campaignsQuery = useAdminQuery("campaigns", { status: "pending,scheduled", limit: 6 });
+  const accountsQuery = useAdminQuery("accounts", { role: "Reseller", limit: 5 });
+  const transactionsQuery = useAdminQuery("transactions", { limit: 5, skipTotals: true });
 
   const stats = overview.data?.stats;
 

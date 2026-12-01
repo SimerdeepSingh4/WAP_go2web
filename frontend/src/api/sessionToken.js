@@ -1,5 +1,6 @@
 const CONTEXT_KEY = "accountContext";
 const ACCESS_TOKEN_KEY = "impersonationToken";
+const ROUTE_HINT_KEY = "sessionRouteHint";
 export const BROWSER_SESSION_KEY = "browser-session-change";
 let memoryRevision = "";
 let identity = null;
@@ -27,6 +28,25 @@ export function browserSessionRevision() { return read(localStorage, BROWSER_SES
 
 export function rememberVerifiedSession(user, sessionId) {
     identity = user ? { accountId: String(user.id || user._id), sessionId: String(sessionId || user.sessionId || "") } : null;
+    try {
+        if (!user) {
+            sessionStorage.removeItem(ROUTE_HINT_KEY);
+        } else {
+            const hint = user.role === "Super Admin" && !user.isPreview
+                ? "/admin"
+                : user.role === "Reseller"
+                    ? "/reseller"
+                    : user.role === "User"
+                        ? "/user"
+                        : "";
+            if (hint) sessionStorage.setItem(ROUTE_HINT_KEY, hint);
+            else sessionStorage.removeItem(ROUTE_HINT_KEY);
+        }
+    } catch { /* Browser storage can be unavailable. */ }
+}
+
+export function getRoutePrefetchHint() {
+    return read(sessionStorage, ROUTE_HINT_KEY) || "";
 }
 
 export function invalidateSessionRequests() { generation++; identity = null; }

@@ -61,8 +61,13 @@ export default defineConfig({
               priority: 30,
             },
             {
+              name: 'motion-vendor',
+              test: /node_modules[\\/](motion|framer-motion)[\\/]/,
+              priority: 25,
+            },
+            {
               name: 'ui-vendor',
-              test: /node_modules[\\/](@base-ui|lucide-react|motion|framer-motion|sonner)[\\/]/,
+              test: /node_modules[\\/](@base-ui|lucide-react|sonner)[\\/]/,
               priority: 20,
             },
             {

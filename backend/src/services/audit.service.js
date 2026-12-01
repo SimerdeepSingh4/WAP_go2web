@@ -52,11 +52,19 @@ export function validAuditHash(event, key) {
 export function requestMetadata(req) {
     return { id: req.auditRequestId, method: req.method, path: (req.originalUrl || req.url || "").split("?")[0], ip: req.ip || req.socket?.remoteAddress || null, userAgent: String(req.get?.("user-agent") || "").slice(0, 500) };
 }
+const requestAuditTransactionOptions = {
+    readConcern: { level: "snapshot" },
+    writeConcern: { w: "majority" },
+};
+
 export async function appendAudit({ stream, action, data, actor }, session = null) {
     if (!isAuditConfigured()) return null;
     if (!session) {
         const owned = await mongoose.startSession();
-        try { return await owned.withTransaction(() => appendAudit({ stream, action, data, actor }, owned), creditTransactionOptions); }
+        const txOptions = String(stream || "").startsWith("request:")
+            ? requestAuditTransactionOptions
+            : creditTransactionOptions;
+        try { return await owned.withTransaction(() => appendAudit({ stream, action, data, actor }, owned), txOptions); }
         finally { await owned.endSession(); }
     }
     if (!session.inTransaction()) throw new Error("Audit writes require an active transaction");
@@ -69,8 +77,10 @@ export async function appendAudit({ stream, action, data, actor }, session = nul
         request: req ? requestMetadata(req) : null, data: redactAudit(data), keyId: process.env.AUDIT_KEY_ID || "v1",
     };
     record.hash = auditHash(record);
-    await AuditEvent.create([record], { session });
-    await AuditHead.updateOne({ _id: stream }, { $set: { hash: record.hash } }, { session });
+    await Promise.all([
+        AuditEvent.create([record], { session }),
+        AuditHead.updateOne({ _id: stream }, { $set: { hash: record.hash } }, { session }),
+    ]);
     return record;
 }
 export async function auditModelChange(kind, before, after, session) {

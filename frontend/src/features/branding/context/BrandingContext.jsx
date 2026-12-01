@@ -42,18 +42,36 @@ export function BrandingProvider({ children }) {
 
     const subdomain = detectSubdomain();
     const currentHost = typeof window !== "undefined" ? window.location.hostname.toLowerCase() : "";
+    const brandingCacheKey = `branding-cache:${currentHost}:${subdomain || ""}`;
+    const cachedBranding = useMemo(() => {
+        if (typeof sessionStorage === "undefined") return null;
+        try {
+            const raw = sessionStorage.getItem(brandingCacheKey);
+            if (!raw) return null;
+            const parsed = JSON.parse(raw);
+            if (parsed && typeof parsed.updatedAt === "number") return parsed;
+        } catch { /* Browser storage can be unavailable. */ }
+        return null;
+    }, [brandingCacheKey]);
+
     const { data: subdomainBranding = null, isPending, refetch } = useQuery({
         queryKey: ["subdomain-branding", subdomain, currentHost],
         queryFn: async () => {
             try {
-                return await resolveBranding({ subdomain, host: window.location.hostname }) || null;
+                const resolved = (await resolveBranding({ subdomain, host: window.location.hostname })) || null;
+                try {
+                    sessionStorage.setItem(brandingCacheKey, JSON.stringify({ data: resolved, updatedAt: Date.now() }));
+                } catch { /* Browser storage can be unavailable. */ }
+                return resolved;
             } catch (err) {
                 console.warn("Could not resolve subdomain branding:", err);
                 return null;
             }
         },
+        initialData: cachedBranding ? cachedBranding.data : undefined,
+        initialDataUpdatedAt: cachedBranding?.updatedAt,
         retry: false,
-        staleTime: Infinity,
+        staleTime: 60_000,
         refetchOnWindowFocus: false,
     });
     const isLoading = isPending;
@@ -106,6 +124,7 @@ export function BrandingProvider({ children }) {
     }, [effectiveBranding]);
 
     const setCustomBranding = useCallback((newBranding) => {
+        try { sessionStorage.removeItem(brandingCacheKey); } catch { /* ignore */ }
         // Keep authenticated branding in sync; it has priority over subdomain data.
         if (["Reseller", "Super Admin"].includes(user?.role)) {
             queryClient.setQueryData(["authUser"], current => current ? {
@@ -114,7 +133,7 @@ export function BrandingProvider({ children }) {
             } : current);
         }
         queryClient.invalidateQueries({ queryKey: ["subdomain-branding"] });
-    }, [queryClient, user?.role]);
+    }, [queryClient, user?.role, brandingCacheKey]);
 
     const value = useMemo(
         () => ({

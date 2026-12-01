@@ -17,6 +17,7 @@ import { isPurchaseRate } from "../helpers/credit-purchase-price.js";
 import { runCreditTransaction } from "../helpers/credit-operation.js";
 import { createUserWithWallet } from "../helpers/user-account.helper.js";
 import { checkUsernameAvailability, MAX_USERNAME_LENGTH, suggestAvailableUsernames } from "../helpers/username-availability.helper.js";
+import { invalidateBrandingCache } from "./branding.controller.js";
 
 function respondUsernameTaken(res, username, suggestions = [], message) {
     return res.status(409).json({
@@ -64,15 +65,22 @@ export async function getUsers(req, res) {
             filter = { resellerId: req.user._id };
         } else if (req.user.role === "Super Admin") {
             if (req.query.resellerId) {
-                filter = { resellerId: req.query.resellerId };
+                filter.resellerId = req.query.resellerId;
+            }
+            if (typeof req.query.role === "string" && ["Super Admin", "Reseller", "User"].includes(req.query.role)) {
+                filter.role = req.query.role;
             }
         }
-        const users = await userModel
+        const parsedLimit = Number(req.query?.limit);
+        const limitNum = Number.isInteger(parsedLimit) && parsedLimit >= 1 ? Math.min(200, parsedLimit) : 0;
+
+        let usersQuery = userModel
             .find(filter)
             .select("-password")
             .populate("resellerId", "username email")
-            .sort({ createdAt: -1 })
-            .lean();
+            .sort({ createdAt: -1 });
+        if (limitNum > 0) usersQuery = usersQuery.limit(limitNum);
+        const users = await usersQuery.lean();
         const now = new Date();
         const userIds = users.map((u) => u._id);
         const wallets = await walletModel.find({ userId: { $in: userIds } }).lean();
@@ -756,6 +764,7 @@ export async function updateWhiteLabelAccess(req, res) {
 
         targetUser.$locals.actor = { _id: req.user._id, role: req.user.role, username: req.user.username };
         await targetUser.save();
+        invalidateBrandingCache();
 
         notifyUser(targetUser._id, "WHITE_LABEL_ACCESS_UPDATED", {
             whiteLabel: targetUser.whiteLabel,
@@ -875,6 +884,7 @@ export async function updateManagedUserProfile(req, res) {
         Object.assign(targetUser, updates);
         targetUser.$locals.actor = { _id: req.user._id, role: req.user.role, username: req.user.username };
         await targetUser.save();
+        invalidateBrandingCache();
 
         await notifyUser(targetUser._id, "ACCOUNT_ACCESS_CHANGED", {});
 
@@ -1014,6 +1024,7 @@ export async function deleteUser(req, res) {
         }, { walletIds: [id] });
         if (result.status !== 200) return res.status(result.status).json({ message: result.message, success: false });
 
+        invalidateBrandingCache();
         notifyUser(id, "SESSION_EXPIRED", { reason: "Your account has been deleted." });
         return res.status(200).json({
             success: true,
@@ -1416,6 +1427,7 @@ export async function updateUser(req, res) {
 
         targetUser.$locals.actor = { _id: req.user._id, role: req.user.role, username: req.user.username };
         await targetUser.save();
+        invalidateBrandingCache();
 
         await notifyUser(targetUser._id, "ACCOUNT_ACCESS_CHANGED", {});
 

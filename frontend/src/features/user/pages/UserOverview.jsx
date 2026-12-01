@@ -12,19 +12,21 @@ import { formatCreditRatePaisa } from "@/lib/format";
 
 export default function UserOverview() {
   const { user } = useAuth();
-  const campaigns = useUserQuery("campaigns");
+  const overview = useUserQuery("overview");
+  const campaigns = useUserQuery("campaigns", { limit: 6 });
   const balance = useUserQuery("myBalance");
   const ratesQuery = useCreditRates();
+  const stats = overview.data?.stats;
   const wallet = balance.data?.wallet;
   const username = user?.username || "User";
 
   const campaignRate = formatCreditRatePaisa(ratesQuery.data?.purchaseRates?.CAMPAIGN?.unitPriceInr);
   const filteringRate = formatCreditRatePaisa(ratesQuery.data?.purchaseRates?.NUMBER_FILTERING?.unitPriceInr);
 
-  const campaignList = campaigns.data?.data || [];
-  const totalCampaigns = campaigns.isSuccess ? campaignList.length : null;
-  const completedCampaigns = campaigns.isSuccess
-    ? campaignList.filter(campaign => ["completed", "sent"].includes(campaign.status)).length
+  const statusBreakdown = stats?.campaigns?.statusBreakdown || {};
+  const totalCampaigns = overview.isSuccess ? (stats?.campaigns?.totalCampaigns ?? 0) : null;
+  const completedCampaigns = overview.isSuccess
+    ? (statusBreakdown.completed || 0) + (statusBreakdown.sent || 0)
     : null;
 
   const campaignCredits = wallet?.creditBalances?.CAMPAIGN?.available ?? 0;
@@ -49,10 +51,10 @@ export default function UserOverview() {
         label: "Campaigns",
         brandSlot: "campaigns",
         metrics: [
-          { label: "Total", value: totalCampaigns, loading: campaigns.isPending },
-          { label: "Completed", value: completedCampaigns, loading: campaigns.isPending },
+          { label: "Total", value: totalCampaigns, loading: overview.isPending },
+          { label: "Completed", value: completedCampaigns, loading: overview.isPending },
         ],
-        caption: campaigns.isSuccess ? `${completedCampaigns} of ${totalCampaigns} completed` : "All submissions & results",
+        caption: overview.isSuccess ? `${completedCampaigns} of ${totalCampaigns} completed` : "All submissions & results",
         icon: Megaphone,
         path: "/user/campaigns",
         tone: "blue",

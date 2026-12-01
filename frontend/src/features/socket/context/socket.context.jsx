@@ -62,8 +62,27 @@ export const SocketProvider = ({ children, navigate }) => {
             ]) queryClient.invalidateQueries({ queryKey: [key] });
         };
         const visibility = () => socket.emit("NOTIFICATION_VISIBILITY", { visible: document.visibilityState === "visible" });
-        socket.on("connect", () => { setConnectedSocket(socket); void queryClient.invalidateQueries({ queryKey: ["authUser"] }); refreshNotifications(); refreshAccounts(); refreshSupport(); refreshFiltering(); visibility(); });
-        socket.on("disconnect", () => setConnectedSocket(null));
+        let hasConnectedBefore = false;
+        let hadDisconnect = false;
+        socket.on("connect", () => {
+            setConnectedSocket(socket);
+            visibility();
+            // Skip immediate invalidation on the initial handshake when views just mounted and fetched fresh data;
+            // still refresh on actual socket reconnects so events missed while offline sync immediately.
+            if (hasConnectedBefore && hadDisconnect) {
+                void queryClient.invalidateQueries({ queryKey: ["authUser"] });
+                refreshNotifications();
+                refreshAccounts();
+                refreshSupport();
+                refreshFiltering();
+            }
+            hasConnectedBefore = true;
+            hadDisconnect = false;
+        });
+        socket.on("disconnect", () => {
+            hadDisconnect = true;
+            setConnectedSocket(null);
+        });
         socket.on("connect_error", error => {
             if (!isSessionControlInProgress() && isSessionRequestCurrent(scope) && /session|manager|signed.in|authentication|changed/i.test(error.message)) window.dispatchEvent(new CustomEvent("auth:unauthorized"));
         });

@@ -1,11 +1,18 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs/promises";
 import http from "node:http";
+import os from "node:os";
+import path from "node:path";
 import zlib from "node:zlib";
 import express from "express";
-import { compressionMiddleware } from "./compression.middleware.js";
+import { compressionMiddleware, createHtmlCacheResponder, createStaticGzipCache } from "./compression.middleware.js";
 
-function withServer(run) {
+function withServer(setup, run) {
+    if (!run) {
+        run = setup;
+        setup = () => {};
+    }
     const app = express();
     app.use(compressionMiddleware);
     app.get("/large-json", (_req, res) => {
@@ -23,6 +30,7 @@ function withServer(run) {
         res.write("line-".repeat(250));
         res.end("-end");
     });
+    setup(app);
 
     const server = app.listen(0, "127.0.0.1");
     return new Promise((resolve, reject) => {
@@ -38,11 +46,15 @@ function withServer(run) {
 
 function requestRaw(url, acceptEncoding = "gzip") {
     return new Promise((resolve, reject) => {
-        http.get(url, { headers: { "Accept-Encoding": acceptEncoding } }, (res) => {
+        const req = http.get(url, { headers: { "Accept-Encoding": acceptEncoding } }, (res) => {
             const chunks = [];
             res.on("data", (c) => chunks.push(c));
             res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, body: Buffer.concat(chunks) }));
-        }).on("error", reject);
+        });
+        req.setTimeout(3000, () => {
+            req.destroy(new Error(`Timed out requesting ${url}`));
+        });
+        req.on("error", reject);
     });
 }
 
@@ -66,4 +78,63 @@ test("compressionMiddleware gzips large JSON and streamed text, skips small/bina
         assert.equal(streamed.headers["content-encoding"], "gzip");
         assert.equal(zlib.gunzipSync(streamed.body).toString("utf8"), `${"line-".repeat(250)}-end`);
     });
+});
+
+test("compressionMiddleware streams multi-chunk express.static JS and CSS assets without backpressure stalls", async (t) => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "compression-static-"));
+    t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+    // Exceeds both zlib's 16 KB buffer and fs.createReadStream's 64 KB highWaterMark.
+    const bigBundle = Array.from({ length: 12000 }, (_, i) => `export const sym_${i} = "${i}_payload";\n`).join("");
+    await fs.writeFile(path.join(tmpDir, "bundle.js"), bigBundle, "utf8");
+
+    await withServer(
+        (app) => app.use("/assets", express.static(tmpDir, { maxAge: "1y", immutable: true })),
+        async (base) => {
+            const res = await requestRaw(`${base}/assets/bundle.js`);
+            assert.equal(res.status, 200);
+            assert.equal(res.headers["content-encoding"], "gzip");
+            assert.equal(zlib.gunzipSync(res.body).toString("utf8"), bigBundle);
+        }
+    );
+});
+
+test("createStaticGzipCache and createHtmlCacheResponder serve pre-gzipped assets and handle 304 ETag hits", async (t) => {
+    const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), "static-cache-"));
+    t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
+
+    const js = Array.from({ length: 500 }, (_, i) => `window.__k${i}=${i};`).join("");
+    const html = `<!doctype html><html><body>${"<p>ok</p>".repeat(300)}</body></html>`;
+    await fs.writeFile(path.join(tmpDir, "app-123.js"), js, "utf8");
+    const htmlPath = path.join(tmpDir, "index.html");
+    await fs.writeFile(htmlPath, html, "utf8");
+
+    const sendHtml = createHtmlCacheResponder(htmlPath);
+    await withServer(
+        (app) => {
+            app.use("/assets", createStaticGzipCache(tmpDir), express.static(tmpDir));
+            app.get("/", sendHtml);
+        },
+        async (base) => {
+            const assetRes = await requestRaw(`${base}/assets/app-123.js`);
+            assert.equal(assetRes.status, 200);
+            assert.equal(assetRes.headers["content-encoding"], "gzip");
+            assert.match(String(assetRes.headers["cache-control"]), /immutable/);
+            assert.equal(zlib.gunzipSync(assetRes.body).toString("utf8"), js);
+
+            const notModified = await new Promise((resolve, reject) => {
+                http.get(`${base}/assets/app-123.js`, { headers: { "Accept-Encoding": "gzip", "If-None-Match": assetRes.headers.etag } }, (res) => {
+                    res.resume();
+                    res.on("end", () => resolve({ status: res.statusCode, headers: res.headers }));
+                }).on("error", reject);
+            });
+            assert.equal(notModified.status, 304);
+
+            const pageRes = await requestRaw(`${base}/`);
+            assert.equal(pageRes.status, 200);
+            assert.equal(pageRes.headers["content-encoding"], "gzip");
+            assert.equal(pageRes.headers["cache-control"], "no-cache, no-store, must-revalidate");
+            assert.equal(zlib.gunzipSync(pageRes.body).toString("utf8"), html);
+        }
+    );
 });

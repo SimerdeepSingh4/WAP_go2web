@@ -1,4 +1,7 @@
+import { getRoutePrefetchHint } from "@/api/sessionToken";
+
 export const routeLoaders = {
+  LoginPage: () => import("@/features/auth/pages/Login.jsx"),
   Skiper46DevButton: () => import("@/components/dev/Skiper46DevButton.jsx"),
   ImpersonationHandoff: () => import("@/features/auth/pages/ImpersonationHandoff.jsx"),
   AdminLayout: () => import("@/features/admin/components/AdminLayout.jsx"),
@@ -53,7 +56,16 @@ const sharedMatchers = [
 ];
 
 export function preloadRoute(pathname) {
-  if (!pathname || pathname === "/login") return;
+  if (!pathname) return;
+  if (pathname === "/login") {
+    runLoader("LoginPage");
+    return;
+  }
+  if (pathname === "/") {
+    const hint = getRoutePrefetchHint();
+    if (hint) preloadRoute(hint);
+    return;
+  }
   if (pathname === "/impersonation-handoff") {
     runLoader("ImpersonationHandoff");
     return;

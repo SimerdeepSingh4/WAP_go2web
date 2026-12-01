@@ -216,6 +216,7 @@ userSchema.index(
     }
 );
 userSchema.index({ role: 1, status: 1 });
+userSchema.index({ role: 1, resellerId: 1 });
 userSchema.index({ resellerId: 1, createdAt: -1 });
 userSchema.index({ createdAt: -1 });
 

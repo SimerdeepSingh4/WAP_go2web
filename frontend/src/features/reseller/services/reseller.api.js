@@ -8,10 +8,10 @@ const get = async (path, params, signal) => (await api.get(path, { params, signa
  */
 export const resellerQueries = {
   overview: (_, signal) => get("/dashboard/stats", undefined, signal),
-  campaigns: (_, signal) => get("/campaigns", undefined, signal),
+  campaigns: (params, signal) => get("/campaigns", params && Object.keys(params).length ? params : undefined, signal),
   campaign: ({ id }, signal) => get(`/campaigns/${id}`, undefined, signal),
   // GET /api/users → backend filters by resellerId for Reseller role
-  accounts: (_, signal) => get("/users", undefined, signal),
+  accounts: (params, signal) => get("/users", params && Object.keys(params).length ? params : undefined, signal),
   balance: ({ id }, signal) => get("/credits/balance", id ? { userId: id } : undefined, signal),
   myBalance: (_, signal) => get("/credits/balance", undefined, signal),
   transactions: (params, signal) => get("/credits/transactions", params, signal),

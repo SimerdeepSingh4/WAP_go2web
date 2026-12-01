@@ -1,9 +1,18 @@
 import { useEffect, useRef, useCallback } from "react";
 import { useLocation } from "react-router";
-import { driver } from "driver.js";
-import "../components/tour.css";
 import { isTourAutoDisabled, isTourDismissed, setTourStatus } from "../services/tourStorage";
 import { getPageTour, getTourSteps } from "../lib/appTourSteps";
+
+let driverPromise;
+function loadDriver() {
+  if (!driverPromise) {
+    driverPromise = Promise.all([
+      import("driver.js"),
+      import("../components/tour.css"),
+    ]).then(([mod]) => mod.driver);
+  }
+  return driverPromise;
+}
 
 function visibleElement(selector) {
   return [...document.querySelectorAll(selector)].find((element) =>
@@ -29,8 +38,9 @@ export function useAppTour(role, userId) {
     instanceRef.current?.destroy();
     let attempts = 0;
 
-    const launchWhenReady = () => {
-      if (!force && autoDisabled()) return;
+    let cancelled = false;
+    const launchWhenReady = async () => {
+      if (cancelled || (!force && autoDisabled())) return;
       const main = document.getElementById("dashboard-main");
       const busy = main?.querySelector('[aria-label^="Loading"], .animate-pulse, [data-tour-loading="true"]');
       const dialog = document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]');
@@ -38,6 +48,8 @@ export function useAppTour(role, userId) {
         if (++attempts < 100) timerRef.current = window.setTimeout(launchWhenReady, 150);
         return;
       }
+      const driver = await loadDriver();
+      if (cancelled || (!force && autoDisabled())) return;
       const sourceSteps = force ? getTourSteps(tour) : [{
         element: "#tour-help-button",
         popover: {
@@ -118,11 +130,13 @@ export function useAppTour(role, userId) {
       }
     };
     timerRef.current = window.setTimeout(launchWhenReady, 350);
+    return () => { cancelled = true; };
   }, [role, userId, tour]);
 
   useEffect(() => {
-    startTour(false);
+    const cancel = startTour(false);
     return () => {
+      cancel?.();
       window.clearTimeout(timerRef.current);
       instanceRef.current?.destroy();
       instanceRef.current = null;

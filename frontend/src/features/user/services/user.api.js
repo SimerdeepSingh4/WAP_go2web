@@ -8,7 +8,7 @@ const get = async (path, params, signal) => (await api.get(path, { params, signa
  */
 export const userQueries = {
   overview: (_, signal) => get("/dashboard/stats", undefined, signal),
-  campaigns: (_, signal) => get("/campaigns", { ownedByUser: true }, signal),
+  campaigns: (params, signal) => get("/campaigns", { ownedByUser: true, ...(params || {}) }, signal),
   campaign: ({ id }, signal) => get(`/campaigns/${id}`, undefined, signal),
   accounts: (_, signal) => get("/users/me", undefined, signal),
   myBalance: (_, signal) => get("/credits/balance", undefined, signal),

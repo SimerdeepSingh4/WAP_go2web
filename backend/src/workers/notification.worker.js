@@ -8,7 +8,7 @@ import { roleBase } from "../helpers/notification-policy.js";
 import { getIO } from "../services/socket.service.js";
 import { deliverRechargeWhatsApp } from "../services/recharge-whatsapp.service.js";
 
-let timer, expiryTimer, running, expiryRunning, lastPurgeAt = 0, stopping = false;
+let timer, expiryTimer, initialExpiryTimer, running, expiryRunning, lastPurgeAt = 0, stopping = false;
 let vapidRejected = false;
 let lastVapidSignature = "";
 const retention = () => new Date(Date.now() + 7 * 86400000);
@@ -144,11 +144,13 @@ export async function startNotificationWorker() {
     }
     timer = setInterval(() => void processNotificationWork(), 1000);
     expiryTimer = setInterval(() => void scanExpiry(), 60000);
-    timer.unref(); expiryTimer.unref();
-    void processNotificationWork(); void scanExpiry();
+    // Defer the initial user/retention scan so cold-start HTTP requests run without DB contention.
+    initialExpiryTimer = setTimeout(() => { if (!stopping) void scanExpiry(); }, 5000);
+    timer.unref(); expiryTimer.unref(); initialExpiryTimer.unref();
+    void processNotificationWork();
 }
 
 export async function closeNotificationWorker() {
-    stopping = true; clearInterval(timer); clearInterval(expiryTimer);
+    stopping = true; clearInterval(timer); clearInterval(expiryTimer); clearTimeout(initialExpiryTimer);
     await Promise.allSettled([running, expiryRunning].filter(Boolean));
 }

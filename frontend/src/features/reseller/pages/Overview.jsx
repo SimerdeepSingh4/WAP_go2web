@@ -12,27 +12,24 @@ import DashboardGreeting from "@/features/dashboard/components/DashboardGreeting
 
 export default function Overview() {
   const { user: signedInUser } = useAuth();
-  const campaigns = useResellerQuery("campaigns");
-  const accounts = useResellerQuery("accounts");
+  const overview = useResellerQuery("overview");
+  const campaigns = useResellerQuery("campaigns", { limit: 6 });
+  const accounts = useResellerQuery("accounts", { limit: 5 });
   const balance = useResellerQuery("myBalance");
   const rates = useCreditRates();
+  const stats = overview.data?.stats;
   const purchaseRates = rates.data?.purchaseRates;
   const wallet = balance.data?.wallet;
   const username = signedInUser?.username || "Reseller";
 
-  const campaignList = campaigns.data?.data || [];
-  const totalCampaigns = campaigns.isSuccess ? campaignList.length : null;
-  const completedCampaigns = campaigns.isSuccess
-    ? campaignList.filter(campaign => ["completed", "sent"].includes(campaign.status)).length
+  const statusBreakdown = stats?.campaigns?.statusBreakdown || {};
+  const totalCampaigns = overview.isSuccess ? (stats?.campaigns?.totalCampaigns ?? 0) : null;
+  const completedCampaigns = overview.isSuccess
+    ? (statusBreakdown.completed || 0) + (statusBreakdown.sent || 0)
     : null;
 
-  const userList = accounts.isSuccess
-    ? (accounts.data?.users || []).filter(account => account.role === "User")
-    : [];
-  const totalUsers = accounts.isSuccess ? userList.length : null;
-  const activeUsers = accounts.isSuccess
-    ? userList.filter(account => account.status === "active" && !account.isExpired).length
-    : null;
+  const totalUsers = overview.isSuccess ? (stats?.clients?.totalClients ?? 0) : null;
+  const activeUsers = overview.isSuccess ? (stats?.clients?.activeClients ?? 0) : null;
 
   const campaignCredits = wallet?.creditBalances?.CAMPAIGN?.available ?? 0;
   const filteringCredits = wallet?.creditBalances?.NUMBER_FILTERING?.available ?? 0;
@@ -59,7 +56,7 @@ export default function Overview() {
           { label: "Total campaigns", value: totalCampaigns },
           { label: "Completed", value: completedCampaigns },
         ],
-        loading: campaigns.isPending,
+        loading: overview.isPending,
         icon: Megaphone,
         path: "/reseller/campaigns",
         tone: "blue",
@@ -71,7 +68,7 @@ export default function Overview() {
           { label: "Total users", value: totalUsers },
           { label: "Active", value: activeUsers },
         ],
-        loading: accounts.isPending,
+        loading: overview.isPending,
         icon: Users,
         path: "/reseller/users",
         tone: "pink",

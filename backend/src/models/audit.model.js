@@ -14,6 +14,7 @@ const eventSchema = new mongoose.Schema({
 }, { versionKey: false, collection: "audit_events" });
 eventSchema.index({ stream: 1, sequence: 1 }, { unique: true });
 eventSchema.index({ occurredAt: -1, _id: -1 });
+eventSchema.index({ action: 1, occurredAt: -1 });
 eventSchema.index({ "actor.id": 1, occurredAt: -1 });
 eventSchema.index({ "request.id": 1 });
 eventSchema.pre("save", function () {

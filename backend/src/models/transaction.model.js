@@ -107,6 +107,7 @@ transactionSchema.virtual("transactionId").get(function () {
 });
 
 // Index for fast lookups: transactions involving a specific user
+transactionSchema.index({ fromUser: 1, type: 1 });
 transactionSchema.index({ fromUser: 1, createdAt: -1 });
 transactionSchema.index({ toUser: 1, createdAt: -1 });
 transactionSchema.index({ performedBy: 1, createdAt: -1 });

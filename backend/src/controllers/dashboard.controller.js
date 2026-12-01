@@ -156,7 +156,7 @@ export const getDashboardStats = async (req, res) => {
 
             const [clientUsers, myWallet, distributedResult, clientWalletsResult, receivedResult, thisMonthReceivedResult] =
                 await Promise.all([
-                    userModel.find({ resellerId: userId }).select("_id status").lean(),
+                    userModel.find({ resellerId: userId }).select("_id role status expiresAt").lean(),
                     walletModel.findOne({ userId }).lean(),
                     transactionModel.aggregate([
                         { $match: { fromUser: userId, type: "ALLOCATE" } },
@@ -196,7 +196,8 @@ export const getDashboardStats = async (req, res) => {
 
             const clientIds = clientUsers.map((u) => u._id);
             const allAssociatedIds = [userId, ...clientIds];
-            const activeClients = clientUsers.filter((u) => u.status === "active").length;
+            const clientRecords = clientUsers.filter((u) => u.role === "User");
+            const activeClients = clientRecords.filter((u) => u.status === "active" && (!u.expiresAt || new Date(u.expiresAt) > now)).length;
 
             const [
                 totalCampaigns,
@@ -273,7 +274,7 @@ export const getDashboardStats = async (req, res) => {
                         clientWalletsTotal,
                     },
                     clients: {
-                        totalClients: clientUsers.length,
+                        totalClients: clientRecords.length,
                         activeClients,
                     },
                     campaigns: {

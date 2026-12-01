@@ -1,5 +1,4 @@
 import { RouterProvider } from "react-router";
-import { MotionConfig } from "motion/react";
 import { ThemeProvider } from "./features/branding/context/ThemeProvider.jsx";
 import { AuthProvider } from "./features/auth/context/auth.context.jsx";
 import { BrandingProvider } from "./features/branding/context/BrandingContext.jsx";
@@ -26,19 +25,17 @@ function SessionRouter() {
 const App = () => {
   return (
     <ThemeProvider>
-      <MotionConfig reducedMotion="user" transition={{ duration: 0.2, ease: "easeInOut" }}>
-        <AuthProvider>
-          <BrandingProvider>
-            <Toaster>
-              <SocketProvider navigate={router.navigate}>
-                <Suspense fallback={<RootSuspenseFallback />}>
-                  <SessionRouter />
-                </Suspense>
-              </SocketProvider>
-            </Toaster>
-          </BrandingProvider>
-        </AuthProvider>
-      </MotionConfig>
+      <AuthProvider>
+        <BrandingProvider>
+          <Toaster>
+            <SocketProvider navigate={router.navigate}>
+              <Suspense fallback={<RootSuspenseFallback />}>
+                <SessionRouter />
+              </Suspense>
+            </SocketProvider>
+          </Toaster>
+        </BrandingProvider>
+      </AuthProvider>
     </ThemeProvider>
   );
 };
