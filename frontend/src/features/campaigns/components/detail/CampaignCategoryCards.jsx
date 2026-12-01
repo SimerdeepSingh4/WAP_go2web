@@ -16,6 +16,8 @@ import {
   RotateCcw,
   Wallet,
   Info,
+  Send,
+  CircleAlert,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -33,7 +35,7 @@ import api from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { initialCampaignReportRows } from "../../../../../../shared/campaignContacts.js";
-import { BASE_COLUMNS, normalizeDuplicateRows } from "@campaign-sheet";
+import { BASE_COLUMNS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeDuplicateRows } from "@campaign-sheet";
 import { number, published } from "@/lib/format";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -43,6 +45,16 @@ import OriginalUploadPreview from "../report/OriginalUploadPreview";
 import ExcelColumnsDialog from "../report/ExcelColumnsDialog";
 
 const digits = (v) => String(v ?? "").replace(/\D/g, "") || String(v ?? "").trim();
+
+const DELIVERY_STATUS_DETAILS = {
+  delivered: { icon: CheckCircle2, description: "Delivery was confirmed.", color: "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" },
+  sent: { icon: Send, description: "Sent and awaiting delivery confirmation.", color: "border-sky-200 text-sky-700 dark:border-sky-800 dark:text-sky-300" },
+  congestion: { icon: CircleAlert, description: "Delivery was affected by congestion.", color: "border-amber-200 text-amber-700 dark:border-amber-800 dark:text-amber-300" },
+  failed: { icon: XCircle, description: "The message failed to send or deliver.", color: "border-rose-200 text-rose-700 dark:border-rose-800 dark:text-rose-300" },
+};
+const DELIVERY_STATUS_OPTIONS = REPORT_DELIVERY_STATUSES.map((value) => ({
+  value, label: `Status: ${formatReportDeliveryStatus(value)}`,
+}));
 
 const DEFAULT_CARDS = [
   {
@@ -96,8 +108,6 @@ export default function CampaignCategoryCards({ campaign }) {
       rowNumber: Number(entry.rowNumber),
       phoneNumber: digits(entry.phoneNumber),
       initialTab: entry.tabKey || (entry.status === "failed" ? "wrong" : "delivered"),
-      initialBilling: entry.billingAction || "keep",
-      initialStatus: entry.status === "delivered" || entry.status === "read" ? "delivered" : entry.status === "failed" ? "failed" : undefined,
     }));
   }, [campaign]);
 
@@ -161,7 +171,7 @@ export default function CampaignCategoryCards({ campaign }) {
       statuses[c.key] = c.deliveryStatus || c.defaultStatus || (billing === "refund" ? "failed" : "delivered");
     }
     for (const entry of campaign.recipientEntries || []) {
-      if (entry.tabKey in statuses && (entry.status === "delivered" || entry.status === "failed")) {
+      if (entry.tabKey in statuses && REPORT_DELIVERY_STATUSES.includes(entry.status)) {
         statuses[entry.tabKey] = entry.status;
       }
     }
@@ -305,7 +315,7 @@ export default function CampaignCategoryCards({ campaign }) {
   };
 
   const handleChangeCardStatus = (cardKey, nextStatus) => {
-    if (nextStatus !== "delivered" && nextStatus !== "failed") return;
+    if (!REPORT_DELIVERY_STATUSES.includes(nextStatus)) return;
     setCardStatuses((prev) => ({
       ...prev,
       [cardKey]: nextStatus,
@@ -362,10 +372,11 @@ export default function CampaignCategoryCards({ campaign }) {
       return;
     }
     const key = `custom_${Date.now()}`;
+    const statusLabel = formatReportDeliveryStatus(newCatStatus);
     const newCard = {
       key,
       label: trimmed,
-      description: `Custom category with ${newCatStatus === "delivered" ? "Delivered" : "Failed"} status and ${newCatBilling === "refund" ? "Refund" : "Keep Charged"} rule`,
+      description: `Custom category with ${statusLabel} status and ${newCatBilling === "refund" ? "Refund" : "Keep Charged"} rule`,
       defaultBilling: newCatBilling,
       deliveryStatus: newCatStatus,
     };
@@ -380,7 +391,7 @@ export default function CampaignCategoryCards({ campaign }) {
     setCreateCategoryModalOpen(false);
     toast.add({
       title: `Created category "${trimmed}"`,
-      description: `Message status: ${newCatStatus === "delivered" ? "Delivered" : "Failed"} · Billing: ${newCatBilling === "refund" ? "Refund Credit" : "Keep Charged"}.`,
+      description: `${statusLabel} · ${newCatBilling === "refund" ? "Refund Credit" : "Keep Charged"}`,
       type: "success",
     });
   };
@@ -497,10 +508,10 @@ export default function CampaignCategoryCards({ campaign }) {
       }
 
       const duplicateCard = cardDefaults.get("duplicate");
-      return normalizeDuplicateRows(finalEntries, isCategorized ? {
+      return normalizeDuplicateRows(finalEntries, {
         status: duplicateCard?.status,
-        billingAction: duplicateCard?.billingAction,
-      } : undefined);
+        billingAction: isCategorized ? duplicateCard?.billingAction : undefined,
+      });
   }, [allCards, cardStats, isCategorized, originalUploadedNumbers]);
   const creditPlan = useMemo(() => reportCreditPlan(campaign, currentEntries), [campaign, currentEntries]);
 
@@ -632,7 +643,7 @@ export default function CampaignCategoryCards({ campaign }) {
             status: card.defaultStatus || "delivered",
           };
           const isRefund = stat.billing === "refund";
-          const isDelivered = stat.status === "delivered";
+          const statusColor = DELIVERY_STATUS_DETAILS[stat.status]?.color;
           const text = cardTexts[card.key] || "";
           const isCustom = card.key.startsWith("custom_");
           const title = cardLabels[card.key] || { delivered: "Delivered / valid", duplicate: "Duplicates", wrong: "Wrong numbers", non_whatsapp: "Not on WhatsApp" }[card.key] || card.label;
@@ -647,25 +658,21 @@ export default function CampaignCategoryCards({ campaign }) {
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={stat.status}
-                    items={[
-                      { value: "delivered", label: "Status: Delivered" },
-                      { value: "failed", label: "Status: Failed" },
-                    ]}
+                    items={DELIVERY_STATUS_OPTIONS}
                     onValueChange={(nextValue) => {
                       if (nextValue && nextValue !== stat.status) handleChangeCardStatus(card.key, nextValue);
                     }}
                     disabled={isSaving}
                   >
                     <SelectTrigger
-                      aria-label={"Message status for " + title}
+                      aria-label={"Delivery status for " + title}
                       size="sm"
-                      className={"h-8 min-w-32 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 " + (isDelivered ? "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" : "border-rose-200 text-rose-700 dark:border-rose-800 dark:text-rose-300")}
+                      className={`h-8 min-w-32 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${statusColor || "border-input text-foreground"}`}
                     >
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent align="end" alignItemWithTrigger={false}>
-                      <SelectItem value="delivered" className="text-xs">Delivered</SelectItem>
-                      <SelectItem value="failed" className="text-xs">Failed</SelectItem>
+                      {REPORT_DELIVERY_STATUSES.map((status) => <SelectItem key={status} value={status} className="text-xs">{formatReportDeliveryStatus(status)}</SelectItem>)}
                     </SelectContent>
                   </Select>
                   <Select
@@ -724,7 +731,7 @@ export default function CampaignCategoryCards({ campaign }) {
             <div className="space-y-1.5">
               <DialogTitle className="text-lg font-semibold leading-6 tracking-tight">Add category</DialogTitle>
               <DialogDescription className="text-sm leading-5">
-                Organize numbers and choose message status and credit billing.
+                Organize numbers and choose delivery status and credit billing.
               </DialogDescription>
             </div>
           </DialogHeader>
@@ -754,38 +761,39 @@ export default function CampaignCategoryCards({ campaign }) {
             </div>
 
             <fieldset>
-              <legend className="mb-3 text-sm font-medium text-foreground">Message status</legend>
+              <legend className="mb-3 text-sm font-medium text-foreground">Delivery status</legend>
               <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
-                {[
-                  { value: "delivered", title: "Delivered", description: "Mark numbers in this box as delivered.", icon: CheckCircle2 },
-                  { value: "failed", title: "Failed", description: "Mark numbers in this box as not sent.", icon: XCircle },
-                ].map(({ value, title, description, icon: Icon }) => (
-                  <label key={value} className="relative cursor-pointer">
-                    <input
-                      type="radio"
-                      name="new-category-status"
-                      value={value}
-                      checked={newCatStatus === value}
-                      onChange={() => {
-                        setNewCatStatus(value);
-                        setNewCatStatusTouched(true);
-                      }}
-                      aria-label={title}
-                      aria-describedby={`new-category-status-${value}-description`}
-                      className="peer sr-only"
-                    />
-                    <span className="flex h-full flex-col rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/30 peer-checked:border-primary peer-checked:bg-primary/5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring/30 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background">
-                      <span className="mb-2.5 flex items-center justify-between" aria-hidden="true">
-                        <Icon className={`size-5 ${newCatStatus === value ? "text-primary" : "text-muted-foreground"}`} />
-                        <span className={`flex size-4 items-center justify-center rounded-full border ${newCatStatus === value ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"}`}>
-                          {newCatStatus === value && <Check className="size-2.5" strokeWidth={3} />}
+                {REPORT_DELIVERY_STATUSES.map((value) => {
+                  const { description, icon: Icon } = DELIVERY_STATUS_DETAILS[value];
+                  const title = formatReportDeliveryStatus(value);
+                  return (
+                    <label key={value} className="relative cursor-pointer">
+                      <input
+                        type="radio"
+                        name="new-category-status"
+                        value={value}
+                        checked={newCatStatus === value}
+                        onChange={() => {
+                          setNewCatStatus(value);
+                          setNewCatStatusTouched(true);
+                        }}
+                        aria-label={title}
+                        aria-describedby={`new-category-status-${value}-description`}
+                        className="peer sr-only"
+                      />
+                      <span className="flex h-full flex-col rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/30 peer-checked:border-primary peer-checked:bg-primary/5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring/30 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background">
+                        <span className="mb-2.5 flex items-center justify-between" aria-hidden="true">
+                          <Icon className={`size-5 ${newCatStatus === value ? "text-primary" : "text-muted-foreground"}`} />
+                          <span className={`flex size-4 items-center justify-center rounded-full border ${newCatStatus === value ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"}`}>
+                            {newCatStatus === value && <Check className="size-2.5" strokeWidth={3} />}
+                          </span>
                         </span>
+                        <span className="text-sm font-semibold text-foreground">{title}</span>
+                        <span id={`new-category-status-${value}-description`} className="mt-1 text-xs leading-5 text-muted-foreground">{description}</span>
                       </span>
-                      <span className="text-sm font-semibold text-foreground">{title}</span>
-                      <span id={`new-category-status-${value}-description`} className="mt-1 text-xs leading-5 text-muted-foreground">{description}</span>
-                    </span>
-                  </label>
-                ))}
+                    </label>
+                  );
+                })}
               </div>
             </fieldset>
 

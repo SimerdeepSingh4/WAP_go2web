@@ -4,6 +4,7 @@ import { messageTextFromHtml } from "../helpers/message.helper.js";
 import { campaignReference } from "../helpers/campaign-reference.js";
 import { CTA_LABEL_LIMIT } from "../../../shared/campaignCta.js";
 import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
+import { REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
 
 const campaignCreditChargeSchema = new mongoose.Schema({
     transactionId: { type: mongoose.Schema.Types.ObjectId, ref: "Transaction", required: true },
@@ -397,7 +398,7 @@ const campaignSchema = new mongoose.Schema(
                 },
                 deliveryStatus: {
                     type: String,
-                    enum: ["delivered", "failed"],
+                    enum: [...REPORT_DELIVERY_STATUSES],
                 },
             },
         ],

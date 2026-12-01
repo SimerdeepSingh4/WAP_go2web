@@ -18,6 +18,20 @@ test("duplicates refer to the first permanent index, preserving row order and ma
   assert.equal(entries[0].notes, "Checked");
 });
 
+test("duplicate rows keep Sent and Congestion when reloaded for a report", () => {
+  const entries = [
+    { rowNumber: 1, phoneNumber: "919876543210", status: "delivered" },
+    { rowNumber: 2, phoneNumber: "919876543210", status: "delivered" },
+  ];
+  assert.equal(normalizeDuplicateRows(entries)[1].status, "failed");
+  for (const status of ["sent", "congestion"]) {
+    const categorized = normalizeDuplicateRows(entries, { status });
+    assert.equal(categorized[1].status, status);
+    assert.equal(normalizeDuplicateRows(categorized)[1].status, status);
+    assert.equal(categorized[1].billingAction, "refund");
+  }
+});
+
 test("review uses saved campaign rows, names, formulas and notes instead of an older publication", () => {
   const campaign = {
     creditsDeducted: 10, rateSnapshot: 2, draftReportNotes: "New report note",

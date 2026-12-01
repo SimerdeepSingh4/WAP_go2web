@@ -105,3 +105,24 @@ test("buildFormattedReportTable formats headers and cells for both new and legac
     [2, "9199XXXXXX00", "Failed", "Blocked Number", "Charged", "Retry later", "VIP"],
   ]);
 });
+
+test("Excel failure reasons omit delivery labels and follow the exported status", () => {
+  const sheet = buildPublishedSheet([
+    { rowNumber: 1, status: "sent", category: " Delivered " },
+    { rowNumber: 2, status: "congestion", category: "Delivered / valid" },
+    { rowNumber: 3, status: "failed", category: "Successful / Delivered" },
+    { rowNumber: 4, status: "failed", category: "Not Delivered" },
+    { rowNumber: 5, status: "congestion", category: "Busy network" },
+    { rowNumber: 6, status: "queued", category: "Wrong Numbers" },
+  ]);
+  sheet.rows[5].values.status = "delivered";
+
+  assert.deepEqual(buildFormattedReportTable(sheet).rows.slice(1).map((row) => row.slice(2, 4)), [
+    ["Sent", "\u2014"],
+    ["Congestion", "\u2014"],
+    ["Failed", "\u2014"],
+    ["Failed", "Not Delivered"],
+    ["Congestion", "Busy network"],
+    ["Delivered", "\u2014"],
+  ]);
+});

@@ -12,7 +12,7 @@ import { notifyUser, notifyRole, notifyReseller } from "../services/socket.servi
 import { scheduleCampaignJob, cancelCampaignJob } from "../queues/campaign.queue.js";
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
-import { normalizeColumns, normalizeExcelColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable } from "../../../shared/campaignSpreadsheet.js";
+import { normalizeColumns, normalizeExcelColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
@@ -432,7 +432,12 @@ export const exportRecipientDraft = async (req, res) => {
             if (!byCard.has(row.tabKey)) byCard.set(row.tabKey, []);
             byCard.get(row.tabKey).push(row);
         }
-        append("Categories", [["Category", "Numbers", "Delivery Status", "Credit Status"], ...cards.map((card) => [card.label, byCard.get(card.key)?.length || 0, (card.deliveryStatus || (card.billingAction === "refund" ? "failed" : "delivered")) === "failed" ? "Failed" : "Delivered", card.billingAction === "refund" ? "Refunded" : "Charged"])]);
+        append("Categories", [["Category", "Numbers", "Delivery Status", "Credit Status"], ...cards.map((card) => [
+            card.label,
+            byCard.get(card.key)?.length || 0,
+            formatReportDeliveryStatus(card.deliveryStatus || (card.billingAction === "refund" ? "failed" : "delivered")),
+            card.billingAction === "refund" ? "Refunded" : "Charged",
+        ])]);
         for (const card of cards) append(card.label, [header, ...(byCard.get(card.key) || []).map(values)], firstRecipientColumnWidth);
         const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
@@ -2136,9 +2141,10 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             } else {
                 deductCount++;
             }
-            if (e.status === "delivered" || e.status === "read" || (e.status !== "failed" && billingAction !== "refund" && /delivered|success/i.test(e.category || ""))) {
+            const hasReportStatus = REPORT_DELIVERY_STATUSES.includes(e.status);
+            if (e.status === "delivered" || e.status === "read" || (!hasReportStatus && billingAction !== "refund" && /delivered|success/i.test(e.category || ""))) {
                 deliveredCount++;
-            } else if (e.status === "failed" || billingAction === "refund") {
+            } else if (e.status === "failed" || (!hasReportStatus && billingAction === "refund")) {
                 failedCount++;
             }
             flatRecords.push({

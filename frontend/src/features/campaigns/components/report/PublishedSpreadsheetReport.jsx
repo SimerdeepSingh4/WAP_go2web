@@ -45,16 +45,25 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
   const [downloading, setDownloading] = useState(false);
   const overview = useMemo(() => {
     const categories = new Map(), statuses = new Map();
-    let delivered = 0, failed = 0;
     for (const row of sheet.rows) {
       categories.set(row.category || "Uncategorized", (categories.get(row.category || "Uncategorized") || 0) + 1);
       const status = String(row.status || "queued").toLowerCase();
       statuses.set(status, (statuses.get(status) || 0) + 1);
-      if (["delivered", "read"].includes(status)) delivered++;
-      else if (status === "failed") failed++;
     }
     const total = sheet.rows.length;
-    return { categories: [...categories], statuses: [...statuses], delivered, failed, remaining: total - delivered - failed, total, rate: total ? Math.round(delivered / total * 100) : 0 };
+    const count = (status) => statuses.get(status) || 0;
+    const delivered = count("delivered") + count("read");
+    const failed = count("failed");
+    const sent = count("sent");
+    const congestion = count("congestion");
+    const deliveryResults = [
+      ["Delivered", delivered, "bg-emerald-500"],
+      ["Failed", failed, "bg-rose-400"],
+      ...(sent ? [["Sent", sent, "bg-sky-500"]] : []),
+      ...(congestion ? [["Congestion", congestion, "bg-amber-400"]] : []),
+      ["Other", total - delivered - failed - sent - congestion, "bg-slate-300 dark:bg-slate-600"],
+    ];
+    return { categories: [...categories], statuses: [...statuses], delivered, deliveryResults, total, rate: total ? Math.round(delivered / total * 100) : 0 };
   }, [sheet.rows]);
   const rows = useMemo(() => {
     const query = deferredSearch.trim().toLowerCase();
@@ -130,8 +139,15 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
           { label: creditPlan ? "Net wallet credits used" : "Net credits used", value: Math.max(0, creditsCharged - creditsRefunded), caption: creditPlan ? (creditsCharged ? "After publishing" : "No credits charged at submission") : "Net Campaign Credits", icon: Coins, tone: "purple" },
         ]} />
         <div className="space-y-2.5 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground"><span className="font-medium text-foreground">Delivery results</span><div className="flex flex-wrap gap-x-4 gap-y-1">{[["Delivered", overview.delivered, "bg-emerald-500"], ["Failed", overview.failed, "bg-rose-400"], ["Other", overview.remaining, "bg-slate-300 dark:bg-slate-600"]].map(([label, value, color]) => <span key={label} className="inline-flex items-center gap-1.5"><span className={"size-1.5 rounded-full " + color} />{label}<strong className="font-medium text-foreground tabular-nums">{number(value)}</strong></span>)}</div></div>
-          <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={overview.delivered + " delivered, " + overview.failed + " failed, " + overview.remaining + " other recipients"}>{[[overview.delivered, "bg-emerald-500"], [overview.failed, "bg-rose-400"], [overview.remaining, "bg-slate-300 dark:bg-slate-600"]].map(([value, color], index) => <span key={index} className={color} style={{ width: (overview.total ? value / overview.total * 100 : 0) + "%" }} />)}</div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+            <span className="font-medium text-foreground">Delivery results</span>
+            <div className="flex flex-wrap gap-x-4 gap-y-1">
+              {overview.deliveryResults.map(([label, value, color]) => <span key={label} className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${color}`} />{label}<strong className="font-medium text-foreground tabular-nums">{number(value)}</strong></span>)}
+            </div>
+          </div>
+          <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={overview.deliveryResults.map(([label, value]) => `${number(value)} ${label.toLowerCase()}`).join(", ")}>
+            {overview.deliveryResults.map(([label, value, color]) => <span key={label} className={color} style={{ width: `${overview.total ? value / overview.total * 100 : 0}%` }} />)}
+          </div>
         </div>
       </section>
 

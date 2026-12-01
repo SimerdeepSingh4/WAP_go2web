@@ -608,6 +608,56 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.match(publishedRows[1][2], /X/);
   });
 
+  await t.test("Sent and Congestion persist through draft, publication and Excel exports", async () => {
+    const params = { id: createdCampaignId };
+    const editor = mockResponse();
+    await getCampaignById({ user: superAdmin, params, query: { view: "editor" } }, editor);
+    const { recipientEntries, customRecipientTabs, spreadsheetRevision } = editor.body.data;
+    const cards = [
+      { key: "custom_sent", label: "Delivered", deliveryStatus: "sent", billingAction: "keep" },
+      { key: "custom_congestion", label: "Busy network", deliveryStatus: "congestion", billingAction: "refund" },
+    ];
+    const entries = recipientEntries.map((row) => {
+      const card = row.rowNumber === 1 ? cards[0] : row.rowNumber === 11 ? cards[1] : null;
+      return card ? { ...row, status: card.deliveryStatus, tabKey: card.key, category: card.label } : row;
+    });
+    const customTabs = [...customRecipientTabs, ...cards];
+    const saved = mockResponse();
+    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries, customTabs, excelColumns: null, spreadsheetRevision, saveMode: "draft" } }, saved);
+    assert.equal(saved.statusCode, 200, JSON.stringify(saved.body));
+
+    const reloaded = mockResponse();
+    await getCampaignById({ user: superAdmin, params, query: { view: "editor" } }, reloaded);
+    const draft = reloaded.body.data;
+    assert.deepEqual(draft.customRecipientTabs.slice(-2).map(({ deliveryStatus }) => deliveryStatus), ["sent", "congestion"]);
+    assert.equal(draft.recipientEntries.find(({ rowNumber }) => rowNumber === 1).status, "sent");
+    assert.equal(draft.recipientEntries.find(({ rowNumber }) => rowNumber === 11).status, "congestion");
+
+    const exported = mockResponse();
+    await exportRecipientDraft({ user: superAdmin, params, body: { entries: draft.recipientEntries, cards } }, exported);
+    assert.equal(exported.statusCode, 200);
+    const workbook = xlsx.read(exported.body, { type: "buffer" });
+    const categoryRows = xlsx.utils.sheet_to_json(workbook.Sheets.Categories, { header: 1 });
+    assert.deepEqual(categoryRows.slice(1).map((row) => row.slice(2)), [["Sent", "Charged"], ["Congestion", "Refunded"]]);
+    const recipientRows = xlsx.utils.sheet_to_json(workbook.Sheets["All recipients"], { header: 1 });
+    assert.deepEqual(recipientRows.find(([rowNumber]) => rowNumber === 1).slice(2, 4), ["Sent", "\u2014"]);
+
+    const published = mockResponse();
+    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries: draft.recipientEntries, spreadsheetRevision: draft.spreadsheetRevision, saveMode: "publish" } }, published);
+    assert.equal(published.statusCode, 200, JSON.stringify(published.body));
+    assert.equal(published.body.refundInfo, null);
+    assert.equal(published.body.data.campaignSummary.delivered, 89);
+    assert.equal(published.body.data.campaignSummary.failed, 9);
+
+    const downloaded = mockResponse();
+    await downloadRecipientReport({ user, params }, downloaded);
+    assert.equal(downloaded.statusCode, 200);
+    const publishedBook = xlsx.read(downloaded.body, { type: "buffer" });
+    const reportRows = xlsx.utils.sheet_to_json(publishedBook.Sheets["Campaign Report"], { header: 1 });
+    assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 1).slice(2, 4), ["Sent", "\u2014"]);
+    assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 11).slice(2, 4), ["Congestion", "Busy network"]);
+  });
+
   await t.test("button campaign debits round up and settlements use the same saved prices", async () => {
     const buyer = { ...user, _id: new mongoose.Types.ObjectId(), username: "button_buyer", email: "button-buyer@test.local", createdBy: superAdminId, featureAccess: { campaignLink: true, campaignNumber: true } };
     await userModel.collection.insertOne({ ...buyer, password: "Password123!" });
