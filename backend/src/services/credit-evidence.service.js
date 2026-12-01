@@ -13,9 +13,10 @@ import { creditMinor } from "../helpers/credit-amount.js";
 import { recoveryReferenceKey } from "../helpers/credit-recovery-reference.js";
 import { categoryBalances, CAMPAIGN_CREDITS, CREDIT_BUCKETS, CREDIT_CATEGORIES, NUMBER_FILTERING_CREDITS, validCategoryBalance } from "../helpers/credit-categories.js";
 import { buildCategoryPostings } from "../helpers/category-ledger-postings.js";
+import { campaignCreditsForRows } from "../../../shared/campaignCreditPricing.js";
 
 // Bump when reconciliation rules change so the monitor rechecks stored cases.
-export const CREDIT_EVIDENCE_VERSION = 2;
+export const CREDIT_EVIDENCE_VERSION = 3;
 export const staleCreditEvidence = { "summary.evidenceVersion": { $not: { $gte: CREDIT_EVIDENCE_VERSION } } };
 export const evidenceHash = value => createHash("sha256").update(JSON.stringify(canonical(value))).digest("hex");
 export const reconciliationError = (message, statusCode = 400) => Object.assign(new Error(message), { statusCode });
@@ -101,8 +102,13 @@ async function checkCampaignAdjustments(userId, movements, session, updateDigest
         if (refunded < 0 || refunded > debit.amount) return false;
         if (!campaign) return true; // Deleting a published campaign preserves its ledger.
         const charge = campaign.campaignCreditCharge;
-        return debit.amount === campaign.creditsDeducted && (!charge || (same(charge.transactionId, debit._id) && charge.submittedRowCount === debit.amount))
-            && (campaign.campaignSummary?.creditsRefunded || 0) === refunded;
+        try {
+            return debit.amount === campaign.creditsDeducted
+                && (!charge || (same(charge.transactionId, debit._id) && campaignCreditsForRows(charge.submittedRowCount, charge.buttonPricing) === debit.amount))
+                && (campaign.campaignSummary?.creditsRefunded || 0) === refunded;
+        } catch {
+            return false;
+        }
     }
     for await (const campaign of campaigns.cursor()) {
         const key = String(campaign._id);

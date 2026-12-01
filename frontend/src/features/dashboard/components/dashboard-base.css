@@ -480,12 +480,6 @@
 /* Settings: natural document flow, native controls, persistent save feedback. */
 .portal-local-badge { display: inline-flex; flex-shrink: 0; align-items: center; gap: 7px; border: 1px solid var(--border); border-radius: 7px; padding: 7px 10px; background: var(--muted); color: var(--muted-foreground); font-size: 11px; }
 .portal-local-badge svg { width: 14px; height: 14px; }
-.portal-settings-notice { display: flex; align-items: flex-start; gap: 10px; border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; background: var(--background); color: var(--muted-foreground); font-size: 12px; line-height: 1.7; }
-.portal-settings-notice svg { width: 17px; height: 17px; flex-shrink: 0; margin-top: 2px; color: var(--primary); }
-.portal-settings-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
-.portal-settings-summary > div { min-width: 0; border: 1px solid var(--border); border-radius: 10px; padding: 16px 18px; background: var(--card); }
-.portal-settings-summary dt { color: var(--muted-foreground); font-size: 11px; }
-.portal-settings-summary dd { margin: 6px 0 0; font-size: 18px; font-weight: 550; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .portal-settings-tabs { display: flex; gap: 5px; border-bottom: 1px solid var(--border); padding-bottom: 10px; }
 .portal-settings-tab { display: inline-flex; min-width: 0; min-height: 44px; align-items: center; justify-content: center; gap: 8px; border: 1px solid transparent; border-radius: 8px; padding: 9px 16px; background: transparent; color: var(--muted-foreground); font-size: 12px !important; font-weight: 550 !important; }
 .portal-settings-tab svg { width: 16px; height: 16px; flex-shrink: 0; }
@@ -548,14 +542,6 @@
 .portal-session > button { margin-left: auto; }
 .portal-session-query-state { display: grid; min-height: 150px; align-content: center; justify-items: center; gap: 13px; padding: 20px; text-align: center; color: var(--muted-foreground); font-size: 12px; }
 .portal-session-query-state svg { width: 22px; height: 22px; }
-.portal-expiry-fields { display: grid; min-width: 0; grid-template-columns: minmax(0, 1fr) 110px; gap: 8px; }
-.portal-expiry-presets { display: flex; flex-wrap: wrap; gap: 7px; }
-.portal-expiry-presets button { min-height: 36px; border: 1px solid var(--input); border-radius: 6px; padding: 6px 10px; background: var(--card); color: var(--muted-foreground); font-size: 11px !important; }
-.portal-expiry-presets button[aria-pressed="true"] { border-color: var(--primary); background: var(--sidebar-accent); color: var(--primary); }
-.portal-toggle-row { display: flex; min-width: 0; align-items: flex-start; gap: 18px; padding: 15px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; }
-.portal-toggle-row > span { display: grid; flex: 1; min-width: 0; gap: 6px; }
-.portal-toggle-row strong { color: var(--foreground); font-size: 12px; font-weight: 550; }
-.portal-toggle-row small { color: var(--muted-foreground); font-size: 11px; line-height: 1.7; }
 .portal-toggle { appearance: none; width: 36px; height: 21px; flex: 0 0 36px; margin-top: 2px; border: 1px solid var(--input); border-radius: 20px; background: var(--muted); cursor: pointer; transition: background 150ms; }
 .portal-toggle::before { display: block; width: 15px; height: 15px; margin: 2px; border-radius: 50%; background: var(--card); box-shadow: 0 1px 3px color-mix(in srgb, var(--foreground) 10%, transparent); content: ""; transition: transform 150ms; }
 .portal-toggle:checked { border-color: var(--primary); background: var(--primary); }
@@ -601,8 +587,6 @@
   .portal-page-heading[data-inline-mobile] .portal-page-actions { grid-column: 2; grid-row: 1; }
   .portal-page-heading[data-inline-mobile] h1 + p { grid-column: 1 / -1; margin-top: 0; }
   .portal-page-actions { flex-wrap: wrap; }
-  .portal-settings-summary > div { padding: 13px; }
-  .portal-settings-summary dd { font-size: 15px; }
   .portal-section-caption { display: none; }
 }
 @container portal (max-width: 28rem) {
@@ -626,9 +610,6 @@
   .portal-reseller-row { gap: 9px; padding-inline: 17px; }
   .portal-reseller-row > .portal-row-chevron { display: none; }
   .portal-settings-card-body { padding: 18px; }
-  .portal-settings-summary { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .portal-settings-summary > div { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
-  .portal-settings-summary dd { margin: 0; }
   .portal-settings-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
   .portal-settings-tab { flex-direction: column; gap: 5px; padding: 9px 4px; font-size: 11px !important; }
   .portal-tab-long { display: none; }

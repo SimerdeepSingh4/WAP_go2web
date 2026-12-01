@@ -3,6 +3,12 @@ import { notificationHooks } from "../helpers/notification-hooks.js";
 import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import { DEFAULT_MEDIA_UPLOAD_LIMITS, MAX_MEDIA_UPLOAD_MB } from "../../../shared/mediaUploadLimits.js";
+import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
+
+const buttonCampaignPricingSchema = new mongoose.Schema({
+    sellerId: { type: mongoose.Schema.Types.ObjectId, ref: "User", required: true },
+    ratePaisa: { type: Number, required: true, validate: isButtonRatePaisa },
+}, { _id: false });
 
 const userSchema = new mongoose.Schema(
     {
@@ -59,6 +65,7 @@ const userSchema = new mongoose.Schema(
             ref: "User",
             default: null,
         },
+        buttonCampaignPricing: { type: buttonCampaignPricingSchema, select: false },
         status: {
             type: String,
             enum: ["active", "blocked", "expired"],

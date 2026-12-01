@@ -9,11 +9,12 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { toast } from "@/components/ui/toast";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 import { dateTime, number, ownerName } from "@/lib/format";
+import { normalizeExcelColumns } from "@campaign-sheet";
 import { buildCampaignReportPreview } from "../../lib/reportPreview";
 import PublishedSpreadsheetReport from "./PublishedSpreadsheetReport";
 import FailedCampaignReport from "./FailedCampaignReport";
 
-export default function AdminCampaignReportEditor({ campaign, base, isRefreshing }) {
+export default function AdminCampaignReportEditor({ campaign, base, isRefreshing, canRepublish = false }) {
   const queryClient = useQueryClient();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [publishedRevision, setPublishedRevision] = useState(null);
@@ -26,6 +27,10 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
   const missingFailureReason = campaign.status === "failed" && !sheet?.notes?.trim();
   const publishedAt = campaign.publishedSpreadsheet?.publishedAt;
   const justPublished = publishedRevision === (campaign.spreadsheetRevision || 0);
+  const publishLabel = canRepublish ? "Republish report" : "Publish report";
+  const excelHeaders = sheet && (campaign.excelColumns || canRepublish)
+    ? normalizeExcelColumns(campaign.excelColumns, sheet.columns).filter(({ hidden }) => !hidden).map(({ label }) => label)
+    : [];
   const publish = useMutation({
     mutationFn: async () => {
       const response = await api.put(`/campaigns/${campaign._id}/recipients-management`, {
@@ -71,7 +76,7 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
         </div>
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" nativeButton={false} render={<Link to={`${base}/campaigns/${campaign._id}/report/create`} />}><Pencil className="size-3.5" /> Edit report</Button>
-          {justPublished || publishedAt ? (
+          {justPublished || (publishedAt && !canRepublish) ? (
             <Button variant="outline" size="sm" disabled className="gap-1.5 opacity-80 cursor-default">
               <CheckCircle2 className="size-3.5 text-emerald-600" />
               Report published
@@ -79,7 +84,7 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
           ) : (
             <Button type="button" size="sm" onClick={() => setConfirmOpen(true)} disabled={publish.isPending || isRefreshing || !sheet?.rows.length || missingFailureReason}>
               {publish.isPending ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}
-              Publish report
+              {publishLabel}
             </Button>
           )}
         </div>
@@ -88,16 +93,17 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
         <div className="space-y-1"><p className="font-medium">Campaign owner preview</p><p className="text-[11px] text-muted-foreground">Saved campaign changes appear below. The owner sees this report as a read-only table after publication.</p></div>
         <span className="text-[11px] text-muted-foreground">{creditDelta > 0 ? `${number(creditDelta)} credits to refund` : creditDelta < 0 ? `${number(Math.abs(creditDelta))} credits to deduct` : "No credit adjustment"}</span>
       </div>
+      {excelHeaders.length > 0 && <section className="space-y-1 rounded-lg border border-border px-4 py-3 text-xs"><h2 className="font-medium">Excel columns</h2><p className="break-words text-muted-foreground">{excelHeaders.join(" · ")}</p></section>}
       {missingFailureReason && <p role="alert" className="text-xs text-destructive">Add a failure reason in Edit report before publishing.</p>}
       <div data-tour="report-owner-preview">{preview.error ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{preview.error} Use Edit report to correct the data.</div> : campaign.status === "failed" ? <FailedCampaignReport campaign={preview.campaign} base={base} embedded /> : <PublishedSpreadsheetReport campaign={preview.campaign} base={base} embedded />}</div>
       <Dialog open={confirmOpen} onOpenChange={(open) => !publish.isPending && setConfirmOpen(open)}>
         <DialogContent className="gap-5 rounded-2xl p-5 sm:max-w-sm">
-          <DialogHeader className="gap-1.5 pr-6"><DialogTitle>Publish this report?</DialogTitle><DialogDescription className="text-xs leading-5">{campaign.status === "failed" ? "This report will be visible to its owner. The campaign will stay failed with a full credit refund." : "The campaign will be completed and this report will be visible to its owner."}</DialogDescription></DialogHeader>
+          <DialogHeader className="gap-1.5 pr-6"><DialogTitle>{canRepublish ? "Republish this report?" : "Publish this report?"}</DialogTitle><DialogDescription className="text-xs leading-5">{canRepublish ? "The updated report and Excel file will be available to the campaign owner." : campaign.status === "failed" ? "This report will be visible to its owner. The campaign will stay failed with a full credit refund." : "The campaign will be completed and this report will be visible to its owner."}</DialogDescription></DialogHeader>
           <dl className="space-y-3 rounded-lg bg-muted/30 p-3 text-xs">
             <div className="flex justify-between gap-3"><dt>Recipients</dt><dd className="font-medium tabular-nums">{number(sheet?.rows.length || 0)}</dd></div>
             <div className="flex justify-between gap-3"><dt>Credit adjustment</dt><dd className="font-medium tabular-nums">{creditDelta > 0 ? `Refund ${number(creditDelta)}` : creditDelta < 0 ? `Deduct ${number(Math.abs(creditDelta))}` : "0"} credits</dd></div>
           </dl>
-          <DialogFooter className="m-0 flex-row justify-end rounded-none border-0 bg-transparent p-0"><Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)} disabled={publish.isPending}>Cancel</Button><Button size="sm" onClick={() => publish.mutate()} disabled={publish.isPending || isRefreshing || missingFailureReason}>{publish.isPending && <Loader2 className="size-3.5 animate-spin" />}Publish report</Button></DialogFooter>
+          <DialogFooter className="m-0 flex-row justify-end rounded-none border-0 bg-transparent p-0"><Button variant="ghost" size="sm" onClick={() => setConfirmOpen(false)} disabled={publish.isPending}>Cancel</Button><Button size="sm" onClick={() => publish.mutate()} disabled={publish.isPending || isRefreshing || missingFailureReason}>{publish.isPending && <Loader2 className="size-3.5 animate-spin" />}{publishLabel}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

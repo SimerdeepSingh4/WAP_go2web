@@ -11,6 +11,17 @@ test("Super Admin submission is exempt and buyers need no legacy rate", () => {
   assert.deepEqual(campaignEstimate({ role: "Super Admin", availableCredits: 0, recipients: 100 }), { rate: 1, cost: 0, remaining: null, insufficient: false, available: 0 });
   assert.equal(campaignEstimate({ role: "User", availableCredits: 50, recipients: 2 }).cost, 2);
 });
+test("the button surcharge rounds the campaign total up once", () => {
+  const buttonPricing = { regularRateInr: "0.60", buttonRatePaisa: 80 };
+  const estimate = campaignEstimate({ role: "User", availableCredits: 133, recipients: 100, buttonPricing });
+  assert.equal(estimate.cost, 134);
+  assert.equal(estimate.buttonSurchargeCredits, 34);
+  assert.equal(estimate.insufficient, true);
+  assert.equal(campaignEstimate({ role: "Reseller", recipients: 30, buttonPricing }).cost, 40);
+  assert.equal(campaignEstimate({ role: "Reseller", recipients: 1, buttonPricing }).cost, 2);
+  assert.equal(campaignEstimate({ role: "User", recipients: 3, buttonPricing: { regularRateInr: "0.015", buttonRatePaisa: 2 } }).cost, 4);
+  assert.match(campaignEstimate({ role: "User", recipients: 3, buttonPricing: { ...buttonPricing, buttonRatePaisa: null } }).pricingError, /must be configured/);
+});
 test("review accepts 10 to 12 digits and reports invalid line numbers", () => {
   const raw = '919876543210\n\n91987654321\n9198765432\n9198765432100\n987654321\n+919876543210\n919876543210';
   const result = parseRecipients(raw);

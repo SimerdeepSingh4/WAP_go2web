@@ -21,14 +21,26 @@ export function CampaignMediaSettings() {
   const [edited, setEdited] = useState(null);
   const values = edited || query.defaults;
   const save = useSaveMediaUploadLimits({ onSuccess: () => setEdited(null) });
-  return <Card className="portal-card portal-settings-card mb-6" data-tour="media-upload-settings">
-    <div className="portal-card-heading"><span className="portal-settings-card-icon"><Upload aria-hidden="true" /></span><div><h2>Campaign upload limits</h2><p>Platform defaults for images, videos and PDFs. Saved on the server.</p></div></div>
-    <form className="portal-settings-card-body" onSubmit={event => { event.preventDefault(); save.mutate(values); }}>
+  const dirty = Object.keys(DEFAULT_MEDIA_UPLOAD_LIMITS).some((key) => String(values[key]) !== String(query.defaults[key]));
+  const disabled = query.isPending || save.isPending;
+  return <Card className="portal-card portal-settings-card" data-tour="media-upload-settings">
+    <div className="portal-card-heading">
+      <span className="portal-settings-card-icon"><Upload aria-hidden="true" /></span>
+      <div><h3 id="campaign-upload-limits-heading">Campaign upload limits</h3><p>Default maximum size per image, video, or PDF.</p></div>
+    </div>
+    <form aria-labelledby="campaign-upload-limits-heading" className="portal-settings-card-body" onSubmit={event => { event.preventDefault(); if (!disabled && !query.isError && dirty) save.mutate(values); }}>
       {query.isError ? <div role="alert" className="text-sm">Could not load upload limits. <Button type="button" variant="outline" size="sm" onClick={() => query.refetch()}><RefreshCw />Retry</Button></div> : <>
-        <LimitFields values={values} disabled={query.isPending || save.isPending} onChange={(key, value) => setEdited(current => ({ ...(current || query.defaults), [key]: value }))} />
-        <p className="text-xs text-muted-foreground">Each file starts with a 3 MB limit. Set individual overrides from a user or reseller account’s Upload limits action. Existing attachments are kept.</p>
-        <div className="flex flex-wrap gap-4 text-xs"><Link className="text-primary hover:underline" to="/admin/users">Manage user limits</Link><Link className="text-primary hover:underline" to="/admin/resellers">Manage reseller limits</Link></div>
-        <div className="flex flex-wrap justify-end gap-2"><Button type="button" variant="outline" disabled={query.isPending || save.isPending} onClick={() => setEdited({ ...DEFAULT_MEDIA_UPLOAD_LIMITS })}>Restore 3 MB defaults</Button><Button type="submit" disabled={query.isPending || save.isPending || !edited}>{save.isPending ? "Saving…" : "Save upload limits"}</Button></div>
+        <LimitFields values={values} disabled={disabled} onChange={(key, value) => setEdited(current => ({ ...(current || query.defaults), [key]: value }))} />
+        <div className="admin-settings-upload-footer">
+          <div className="space-y-1.5">
+            <p className="portal-field-hint">Set overrides from the account’s Upload limits action.</p>
+            <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs"><Link className="text-primary-text hover:underline" to="/admin/users">Manage user limits</Link><Link className="text-primary-text hover:underline" to="/admin/resellers">Manage reseller limits</Link></div>
+          </div>
+          <div className="portal-savebar-actions">
+            <Button type="button" variant="outline" disabled={disabled} onClick={() => setEdited({ ...DEFAULT_MEDIA_UPLOAD_LIMITS })}>Restore 3 MB defaults</Button>
+            <Button type="submit" disabled={disabled || !dirty}>{save.isPending ? "Saving…" : "Save upload limits"}</Button>
+          </div>
+        </div>
       </>}
     </form>
   </Card>;

@@ -10,6 +10,7 @@ export function publicCampaignView(campaign) {
     const view = campaign.toObject ? campaign.toObject() : { ...campaign };
     view.userId = publicAccountIdentity(view.userId);
     delete view.recipientInputAudit;
+    delete view.excelColumns;
     view.status = campaignPublicStatus(view);
     if (!["completed", "sent", "failed"].includes(view.status)) view.campaignEndDate = null;
     const sheet = view.publishedSpreadsheet;

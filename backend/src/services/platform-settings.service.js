@@ -2,6 +2,7 @@ import platformSettings from "../models/platformSettings.model.js";
 
 export const DEFAULT_PLATFORM_SETTINGS = {
     dailyCampaignLimit: 5,
+    campaignButtonRatePaisa: null,
     defaultRatePerMsg: 1,
     lowBalanceThreshold: 500,
     accountExpiryValue: 2,
@@ -20,6 +21,7 @@ export async function getPlatformSettingsDoc() {
     if (!doc) return { ...DEFAULT_PLATFORM_SETTINGS };
     return {
         dailyCampaignLimit: doc.dailyCampaignLimit ?? DEFAULT_PLATFORM_SETTINGS.dailyCampaignLimit,
+        campaignButtonRatePaisa: doc.campaignButtonRatePaisa ?? null,
         defaultRatePerMsg: doc.defaultRatePerMsg ?? DEFAULT_PLATFORM_SETTINGS.defaultRatePerMsg,
         lowBalanceThreshold: doc.lowBalanceThreshold ?? DEFAULT_PLATFORM_SETTINGS.lowBalanceThreshold,
         accountExpiryValue: doc.accountExpiryValue ?? doc.creditExpiryValue ?? DEFAULT_PLATFORM_SETTINGS.accountExpiryValue,
@@ -32,6 +34,11 @@ export async function getPlatformSettingsDoc() {
         outOfWindowBehavior: doc.outOfWindowBehavior ?? DEFAULT_PLATFORM_SETTINGS.outOfWindowBehavior,
         deviceEvictionStrategy: doc.deviceEvictionStrategy ?? DEFAULT_PLATFORM_SETTINGS.deviceEvictionStrategy,
     };
+}
+
+export async function getCampaignButtonRatePaisa(session = null) {
+    const settings = await platformSettings.findById("platform").select("campaignButtonRatePaisa").session(session).lean();
+    return settings?.campaignButtonRatePaisa ?? null;
 }
 
 export async function getPlatformDailyCampaignLimit() {

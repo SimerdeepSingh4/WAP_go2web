@@ -14,6 +14,7 @@ import {
 import {
     getRates,
     setRate,
+    setBuyerButtonCampaignRate,
     getPaymentInstructions,
     updatePaymentInstructions,
     getSellerPaymentInstructions,
@@ -62,6 +63,12 @@ creditRouter.post(
     authorizeRoles("Super Admin", "Reseller"),
     blockInPreviewMode("Rate update"),
     setRate
+);
+creditRouter.patch(
+    "/rates/:buyerId/button-campaign",
+    authorizeRoles("Super Admin", "Reseller"),
+    blockInPreviewMode("Button campaign rate update"),
+    setBuyerButtonCampaignRate,
 );
 
 // Payment Instructions

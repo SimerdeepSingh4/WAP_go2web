@@ -292,6 +292,8 @@
 
 @container credit-settings (min-width: 43rem) {
   .credit-settings-rates .credit-rates-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .credit-settings-rates .credit-rates-list[data-button-rate] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .credit-settings-rates [data-button-rate] .credit-rate-field { align-content: start; }
 }
 
 @container credit-settings (min-width: 54rem) {
@@ -302,12 +304,26 @@
 }
 
 @container credit-settings (min-width: 74rem) {
-  .credit-settings-rates .credit-rate-field {
+  .credit-settings-rates .credit-rates-list:not([data-button-rate]) .credit-rate-field {
     grid-template-columns: minmax(0, 1fr) minmax(15rem, 1.2fr);
     align-items: center;
     column-gap: 0.875rem;
   }
-  .credit-settings-rates .credit-rate-hint { grid-column: 2; }
+  .credit-settings-rates .credit-rates-list:not([data-button-rate]) .credit-rate-field > .credit-rate-hint { grid-column: 2; }
+}
+
+@container credit-settings (min-width: 88rem) {
+  .credit-settings-rates [data-button-rate] .credit-rate-field {
+    grid-template-columns: minmax(0, 1fr) minmax(13.5rem, 1.2fr);
+    align-items: center;
+    column-gap: 0.625rem;
+  }
+  .credit-settings-rates [data-button-rate] .credit-rate-field > .credit-rate-hint { grid-column: 1 / -1; }
+}
+
+@container credit-settings (43rem <= width < 54rem) {
+  .credit-settings-rates [data-button-rate] .credit-rate-controls { grid-template-columns: minmax(0, 1fr); }
+  .credit-settings-rates [data-button-rate] .credit-rate-controls button { justify-self: end; }
 }
 
 @container portal (max-width: 50rem) {

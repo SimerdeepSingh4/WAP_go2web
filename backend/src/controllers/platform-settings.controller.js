@@ -4,6 +4,7 @@ import {
     getEffectiveDailyCampaignLimit
 } from "../services/platform-settings.service.js";
 import { notifyRole } from "../services/socket.service.js";
+import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
 
 export async function getPlatformSettings(req, res) {
     try {
@@ -27,6 +28,7 @@ export async function updatePlatformSettings(req, res) {
     try {
         const {
             dailyCampaignLimit,
+            campaignButtonRatePaisa,
             defaultRatePerMsg,
             lowBalanceThreshold,
             accountExpiryValue,
@@ -41,6 +43,13 @@ export async function updatePlatformSettings(req, res) {
         } = req.body;
 
         const updates = {};
+
+        if (campaignButtonRatePaisa !== undefined) {
+            if (campaignButtonRatePaisa !== null && !isButtonRatePaisa(campaignButtonRatePaisa)) {
+                return res.status(400).json({ success: false, message: "Enter a positive whole-paise button campaign rate." });
+            }
+            updates.campaignButtonRatePaisa = campaignButtonRatePaisa;
+        }
 
         if (dailyCampaignLimit !== undefined) {
             const parsed = Number(dailyCampaignLimit);

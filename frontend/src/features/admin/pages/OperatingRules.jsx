@@ -1,10 +1,9 @@
 import { useEffect, useState } from "react";
-import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import api from "@/api/client";
+import { useQuery, useMutation } from "@tanstack/react-query";
 import {
   Laptop, Smartphone, Tablet, Clock, SlidersHorizontal, RotateCcw,
   Save, Coins, CheckCircle2, LogOut, RefreshCw,
-  MonitorSmartphone, ShieldCheck, Info, CircleDot, Palette,
+  MonitorSmartphone, ShieldCheck, CircleDot, Palette,
 } from "lucide-react";
 import ResellerBrandingSettings from "@/features/branding/components/ResellerBrandingSettings";
 import { Input } from "@/components/ui/input";
@@ -16,8 +15,11 @@ import OperatingTimePicker from "../components/OperatingTimePicker";
 import { validateOperatingWindow } from "../lib/operatingTime";
 import { getSessions, logoutSession } from "@/features/auth/services/auth.api.js";
 import { useAuth } from "@/features/auth/hooks/useAuth";
-import { dateTime, number } from "../../../lib/format";
+import { dateTime } from "../../../lib/format";
 import { CampaignMediaSettings } from "../components/MediaUploadLimits";
+import CreditsAccessSettings from "../components/CreditsAccessSettings";
+import { usePlatformSettings, useUpdatePlatformSettings } from "../hooks/usePlatformSettings";
+import "./operating-rules.css";
 
 const STORAGE_KEY = "admin_platform_settings";
 const DEFAULT_SETTINGS = {
@@ -29,10 +31,10 @@ const DEFAULT_SETTINGS = {
   autoRefundEnabled: true, strictOverdraftProtection: true,
 };
 const TABS = [
-  { id: "campaigns", short: "Campaigns", long: " & hours", icon: Clock, description: "Set campaign allowances and the daily sending window." },
-  { id: "devices", short: "Devices", long: " & sessions", icon: MonitorSmartphone, description: "Choose device limits and review your signed-in sessions." },
-  { id: "billing", short: "Credits", long: " & access", icon: Coins, description: "Set account expiry and balance preferences." },
-  { id: "branding", short: "Branding", long: "", icon: Palette, description: "Set the name, logo, and colors for the main platform." },
+  { id: "campaigns", short: "Campaigns", long: "", title: "Campaign settings", icon: Clock },
+  { id: "billing", short: "Credits", long: " & access", title: "Credits & access", icon: Coins },
+  { id: "devices", short: "Devices", long: " & sessions", title: "Devices & sessions", icon: MonitorSmartphone },
+  { id: "branding", short: "Branding", long: "", title: "Platform branding", icon: Palette },
 ];
 const FIELD_META = {
   dailyCampaignLimit: ["campaigns", "daily-limit"],
@@ -110,12 +112,6 @@ function ChoiceGroup({ legend, name, value, onChange, choices }) {
   </fieldset>;
 }
 
-function ToggleRule({ id, label, description, checked, onChange }) {
-  return <label htmlFor={id} className="portal-toggle-row"><span><strong>{label}</strong><small id={`${id}-description`}>{description}</small></span>
-    <input id={id} type="checkbox" role="switch" checked={Boolean(checked)} onChange={(event) => onChange(event.target.checked)} aria-describedby={`${id}-description`} className="portal-toggle" />
-  </label>;
-}
-
 function validateSettings(settings) {
   const errors = {};
   const integer = (value, min, max = Infinity) => value !== "" && Number.isInteger(Number(value)) && Number(value) >= min && Number(value) <= max;
@@ -133,35 +129,27 @@ function validateSettings(settings) {
 
 export default function OperatingRules() {
   const { logoutAll } = useAuth();
-  const queryClient = useQueryClient();
   const [localSettings, setSavedSettings] = useState(readSettings);
   const [draft, setSettings] = useState(null);
-  const platformSettingsQuery = useQuery({
-    queryKey: ["platformSettings"],
-    queryFn: async () => (await api.get("/settings/platform")).data,
-  });
+  const platformSettingsQuery = usePlatformSettings();
   const savedSettings = { ...localSettings, ...platformSettingsQuery.data?.settings };
   delete savedSettings.defaultRatePerMsg;
-  const settings = draft ?? savedSettings;
+  const draftSettings = draft ?? {};
+  const settings = { ...savedSettings, ...draftSettings };
   const [activeTab, setActiveTab] = useState("campaigns");
+  const activeSection = TABS.find((tab) => tab.id === activeTab);
   const [resetKey, setResetKey] = useState(0);
   const [showErrors, setShowErrors] = useState(false);
   const [focusField, setFocusField] = useState(null);
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
-  const dirty = JSON.stringify(settings) !== JSON.stringify(savedSettings);
+  const dirty = Object.entries(draftSettings).some(([key, value]) => value !== savedSettings[key]);
   const validation = validateSettings(settings);
   const errors = showErrors ? validation : {};
   const sendingError = validation.sendingWindow;
-  const updateSetting = (key, value) => { setSettings((previous) => ({ ...(previous ?? savedSettings), [key]: value })); setSaveNotice(""); };
+  const updateSetting = (key, value) => { setSettings((previous) => ({ ...previous, [key]: value })); setSaveNotice(""); };
 
-  const updatePlatformMutation = useMutation({
-    mutationFn: async (payload) => (await api.put("/settings/platform", payload)).data,
-    onSuccess: data => {
-      if (data.settings) queryClient.setQueryData(["platformSettings"], data);
-      queryClient.invalidateQueries({ queryKey: ["platformSettings"] });
-    },
-  });
+  const updatePlatformMutation = useUpdatePlatformSettings();
 
   useEffect(() => {
     if (!focusField) return;
@@ -190,6 +178,7 @@ export default function OperatingRules() {
 
   async function handleSave(event) {
     event.preventDefault();
+    if (!dirty || updatePlatformMutation.isPending) return;
     const firstError = Object.keys(validation)[0];
     if (firstError) {
       setShowErrors(true);
@@ -198,13 +187,17 @@ export default function OperatingRules() {
       setSaveNotice("Check the highlighted fields before saving.");
       return;
     }
-    const normalized = { ...settings };
-    delete normalized.defaultRatePerMsg;
-    ["dailyCampaignLimit", "maxAllowedDevices", "lowBalanceThreshold", "accountExpiryValue"].forEach((key) => { normalized[key] = Number(settings[key]); });
+    const changes = Object.fromEntries(Object.entries(draftSettings).filter(([key, value]) => value !== savedSettings[key]));
+    for (const key of ["dailyCampaignLimit", "maxAllowedDevices", "lowBalanceThreshold", "accountExpiryValue"]) {
+      if (Object.hasOwn(changes, key)) changes[key] = Number(changes[key]);
+    }
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(normalized));
-      await updatePlatformMutation.mutateAsync(normalized);
-      setSettings(null); setSavedSettings(normalized); setShowErrors(false);
+      const result = await updatePlatformMutation.mutateAsync(changes);
+      const saved = { ...savedSettings, ...result.settings };
+      delete saved.defaultRatePerMsg;
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(saved)); } catch { /* Server settings remain available. */ }
+      setSettings((current) => current === draft ? null : current);
+      setSavedSettings(saved); setShowErrors(false);
       setSaveNotice("Changes saved successfully.");
       toast.add({ title: "Preferences saved", description: "Platform preferences and limits saved.", type: "success" });
     } catch (err) {
@@ -215,11 +208,12 @@ export default function OperatingRules() {
 
   function handleReset() {
     setSettings({ ...DEFAULT_SETTINGS }); setResetKey((key) => key + 1); setShowErrors(false);
-    setSaveNotice(JSON.stringify(DEFAULT_SETTINGS) === JSON.stringify(savedSettings) ? "Default preferences restored." : "Defaults restored. Save changes to keep them.");
+    const alreadyDefault = Object.entries(DEFAULT_SETTINGS).every(([key, value]) => savedSettings[key] === value);
+    setSaveNotice(alreadyDefault ? "Default preferences restored." : "Defaults restored. Save changes to keep them.");
   }
 
   function changeExpiry(value, unit) {
-    setSettings((previous) => ({ ...(previous ?? savedSettings), accountExpiryValue: value, accountExpiryUnit: unit }));
+    setSettings((previous) => ({ ...previous, accountExpiryValue: value, accountExpiryUnit: unit }));
     setSaveNotice("");
   }
 
@@ -235,53 +229,43 @@ export default function OperatingRules() {
   }
 
   return (
-    <>
-    <header className="portal-page-heading">
-      <div className="portal-heading-copy"><p className="portal-eyebrow">Workspace preferences</p><h1>Settings</h1><p>Manage campaign uploads, device access, and default credit settings.</p></div>
-    </header>
-    <CampaignMediaSettings />
-    <div className="portal-settings">
-      <div className="portal-settings-notice"><Info aria-hidden="true" /><span>Platform preferences, campaign limits, default rates, and credit policies are saved globally on the server.</span></div>
-      <dl className="portal-settings-summary">
-        <div><dt>Daily campaign limit</dt><dd>{settings.dailyCampaignLimit === "" ? "—" : number(settings.dailyCampaignLimit)} / account</dd></div>
-        <div><dt>Sending window</dt><dd>{settings.startTime || "—"}–{settings.endTime || "—"}</dd></div>
-        <div><dt>Devices per account</dt><dd>{settings.maxAllowedDevices} devices</dd></div>
-      </dl>
-      <div role="tablist" aria-label="Operating rule categories" className="portal-settings-tabs">
-        {TABS.map((tab, index) => <button key={tab.id} id={`operating-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`operating-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => setActiveTab(tab.id)} onKeyDown={(event) => onTabKeyDown(event, index)} className="portal-settings-tab"><tab.icon aria-hidden="true" /><span>{tab.short}<span className="portal-tab-long">{tab.long}</span></span></button>)}
+    <div className="portal-settings admin-settings">
+      <header className="portal-page-heading">
+        <div className="portal-heading-copy"><h1>Settings</h1><p>Manage platform-wide campaign rules, credit policies, device access, and branding.</p></div>
+      </header>
+      <div role="tablist" aria-label="Settings categories" className="portal-settings-tabs">
+        {TABS.map((tab, index) => (
+          <button key={tab.id} id={`operating-tab-${tab.id}`} type="button" role="tab" aria-selected={activeTab === tab.id} aria-controls={`operating-panel-${tab.id}`} tabIndex={activeTab === tab.id ? 0 : -1} onClick={() => setActiveTab(tab.id)} onKeyDown={(event) => onTabKeyDown(event, index)} className="portal-settings-tab">
+            <tab.icon aria-hidden="true" />
+            <span>{tab.short}<span className="portal-tab-long">{tab.long}</span></span>
+          </button>
+        ))}
       </div>
       {TABS.filter((tab) => tab.id !== activeTab).map((tab) => <div key={tab.id} id={`operating-panel-${tab.id}`} role="tabpanel" aria-labelledby={`operating-tab-${tab.id}`} hidden />)}
 
-      {activeTab === "branding" ? (
-        <section id="operating-panel-branding" role="tabpanel" aria-labelledby="operating-tab-branding" tabIndex={0} className="portal-settings-panel">
-          <div className="portal-settings-panel-intro">
-            <h2>Platform Branding</h2>
-            <p>Set the name, logo, and colors for the main platform.</p>
-          </div>
-          <ResellerBrandingSettings />
-        </section>
-      ) : (
-        <form className="contents" noValidate onSubmit={handleSave}>
-          <section id={`operating-panel-${activeTab}`} role="tabpanel" aria-labelledby={`operating-tab-${activeTab}`} tabIndex={0} className="portal-settings-panel">
-            <div className="portal-settings-panel-intro"><h2>{TABS.find((tab) => tab.id === activeTab).short}{TABS.find((tab) => tab.id === activeTab).long}</h2><p>{TABS.find((tab) => tab.id === activeTab).description}</p></div>
+      <section id={`operating-panel-${activeTab}`} role="tabpanel" aria-labelledby={`operating-tab-${activeTab}`} tabIndex={0} className="portal-settings-panel">
+        <div className="portal-settings-panel-intro"><h2>{activeSection.title}</h2></div>
+        {activeTab === "branding" ? <ResellerBrandingSettings /> : (
+          <form aria-label="Platform settings" className="admin-settings-form" noValidate onSubmit={handleSave}>
 
-            {activeTab === "campaigns" && <div className="portal-settings-columns">
-              <SettingsCard title="Campaign allowances" description="Set the volume each account can submit." icon={SlidersHorizontal}>
-                <NumberField id="daily-limit" label="Daily campaigns per account" hint="Maximum campaigns a user or reseller can create per calendar day." min={1} max={500} step={1} value={settings.dailyCampaignLimit} onChange={(value) => updateSetting("dailyCampaignLimit", value)} error={errors.dailyCampaignLimit} />
-                <div className="portal-rule-summary"><strong>Campaign limits</strong><p>Up to <b>{settings.dailyCampaignLimit || "—"} campaigns</b> per day. There is <b>no contact limit per campaign</b>.</p></div>
-              </SettingsCard>
-              <SettingsCard title="Sending window" description="Choose daily hours for sending campaigns." icon={Clock}>
-                <div key={resetKey} className="portal-time-grid">
-                  <OperatingTimePicker id="start-time" label="Start time" value={settings.startTime} onChange={(value) => updateSetting("startTime", value)} invalid={Boolean(sendingError)} />
-                  <OperatingTimePicker id="end-time" label="End time" value={settings.endTime} onChange={(value) => updateSetting("endTime", value)} invalid={Boolean(sendingError)} />
+            {activeTab === "campaigns" && (
+              <SettingsCard title="Submission limits and sending hours" description="Applies to users and resellers across the platform." icon={SlidersHorizontal}>
+                <div className="portal-settings-columns admin-settings-fields">
+                  <NumberField id="daily-limit" label="Daily campaigns per account" hint="Maximum campaigns an account can create per calendar day." min={1} max={500} step={1} value={settings.dailyCampaignLimit} onChange={(value) => updateSetting("dailyCampaignLimit", value)} error={errors.dailyCampaignLimit} />
+                  <div className="portal-field">
+                    <div key={resetKey} className="portal-time-grid">
+                      <OperatingTimePicker id="start-time" label="Start time" value={settings.startTime} onChange={(value) => updateSetting("startTime", value)} invalid={Boolean(sendingError)} />
+                      <OperatingTimePicker id="end-time" label="End time" value={settings.endTime} onChange={(value) => updateSetting("endTime", value)} invalid={Boolean(sendingError)} />
+                    </div>
+                    {sendingError && <p role="alert" className="portal-field-error">{sendingError}</p>}
+                    <ChoiceGroup legend="Outside sending hours" name="sending-behavior" value={settings.outOfWindowBehavior} onChange={(value) => updateSetting("outOfWindowBehavior", value)} choices={[
+                      { value: "queue", label: "Hold until the next window", description: "Keep the campaign pending until sending hours begin." },
+                      { value: "reject", label: "Ask users to try later", description: "Prevent submissions outside the sending window." },
+                    ]} />
+                  </div>
                 </div>
-                {sendingError && <p role="alert" className="portal-field-error">{sendingError}</p>}
-                <ChoiceGroup legend="Outside sending hours" name="sending-behavior" value={settings.outOfWindowBehavior} onChange={(value) => updateSetting("outOfWindowBehavior", value)} choices={[
-                  { value: "queue", label: "Hold until the next window", description: "Keep the campaign pending until sending hours begin." },
-                  { value: "reject", label: "Ask users to try later", description: "Prevent submissions outside the sending window." },
-                ]} />
               </SettingsCard>
-            </div>}
+            )}
 
             {activeTab === "devices" && <div className="portal-settings-columns">
               <SettingsCard title="Device limits" description="Choose how accounts handle concurrent logins." icon={ShieldCheck}>
@@ -296,10 +280,6 @@ export default function OperatingRules() {
                   { value: "fifo", label: "Sign out the oldest device", description: "Allow the new login and end the oldest session." },
                   { value: "block", label: "Block the new login", description: "Ask the user to sign out from an existing device first." },
                 ]} />
-                <div className="portal-danger-zone"><h4>Session sign-out</h4><p>Signing out devices ends their access. Affected devices will need to sign in again.</p>
-                  {confirmLogout ? <div className="portal-confirm-action" role="alert"><p>Sign out all devices covered by your account? Your current session will also end.</p><div><Button type="button" variant="outline" onClick={() => setConfirmLogout(false)} disabled={logoutAllMutation.isPending}>Cancel</Button><Button type="button" variant="destructive" onClick={() => logoutAllMutation.mutate()} disabled={logoutAllMutation.isPending}><LogOut aria-hidden="true" />{logoutAllMutation.isPending ? "Signing out…" : "Confirm sign-out"}</Button></div></div>
-                    : <Button type="button" variant="outline" className="portal-danger-button" onClick={() => setConfirmLogout(true)}><LogOut aria-hidden="true" />Sign out all devices</Button>}
-                </div>
               </SettingsCard>
 
               <SettingsCard title={`Signed-in devices${sessionsQuery.data ? ` (${activeCount})` : ""}`} description="Your account sessions · refreshes every 5 seconds." icon={MonitorSmartphone} action={<Button type="button" variant="ghost" size="sm" aria-label="Refresh signed-in devices" onClick={() => sessionsQuery.refetch()} disabled={sessionsQuery.isFetching}><RefreshCw aria-hidden="true" className={sessionsQuery.isFetching ? "animate-spin motion-reduce:animate-none" : ""} /></Button>}>
@@ -329,36 +309,33 @@ export default function OperatingRules() {
                       {!session.isCurrentDevice && <Button type="button" variant="outline" size="sm" disabled={!sessionId || disconnectMutation.isPending || logoutAllMutation.isPending} onClick={() => disconnectMutation.mutate(sessionId)} aria-label={`Disconnect ${parsed.label}`}>{disconnectMutation.isPending && disconnectMutation.variables === sessionId ? "Disconnecting…" : "Disconnect"}</Button>}
                     </li>;
                   })}</ul>}
-              </SettingsCard>
-            </div>}
-
-            {activeTab === "billing" && <div className="portal-settings-columns">
-              <SettingsCard title="Account expiry & credit alerts" description="Set the default expiry and low balance warning." icon={Coins}>
-                <NumberField id="low-balance" label="Low balance warning" hint="Show a warning below this credit balance." min={0} step={1} value={settings.lowBalanceThreshold} onChange={(value) => updateSetting("lowBalanceThreshold", value)} error={errors.lowBalanceThreshold} />
-                <div className="portal-field"><label htmlFor="account-expiry-value">Default account expiry</label>
-                  <div className="portal-expiry-fields"><Input id="account-expiry-value" type="number" min={0} step="any" disabled={settings.accountExpiryUnit === "never"} value={settings.accountExpiryUnit === "never" ? "" : settings.accountExpiryValue ?? ""} onChange={(event) => changeExpiry(event.target.value === "" ? "" : Number(event.target.value), settings.accountExpiryUnit)} placeholder={settings.accountExpiryUnit === "never" ? "No expiry" : "Duration"} aria-invalid={Boolean(errors.accountExpiryValue)} aria-describedby="account-expiry-hint" />
-                    <select aria-label="Account expiry unit" value={settings.accountExpiryUnit} onChange={(event) => changeExpiry(settings.accountExpiryValue, event.target.value)}>{["years", "months", "days", "never"].map((unit) => <option key={unit} value={unit}>{unit[0].toUpperCase() + unit.slice(1)}</option>)}</select>
-                  </div>
-                  <div className="portal-expiry-presets">{[{ label: "6 months", value: 6, unit: "months" }, { label: "1 year", value: 1, unit: "years" }, { label: "2 years", value: 2, unit: "years" }, { label: "3 years", value: 3, unit: "years" }, { label: "Never", value: 0, unit: "never" }].map((preset) => <button key={preset.label} type="button" aria-pressed={settings.accountExpiryUnit === preset.unit && (preset.unit === "never" || Number(settings.accountExpiryValue) === preset.value)} onClick={() => changeExpiry(preset.value, preset.unit)}>{preset.label}</button>)}</div>
-                  <p id="account-expiry-hint" className="portal-field-hint">Choose a duration, use a preset, or select Never. A value of 0 also means no expiry.</p>
-                  {errors.accountExpiryValue && <p role="alert" className="portal-field-error">{errors.accountExpiryValue}</p>}
+                <div className="portal-danger-zone"><h4>Session sign-out</h4><p>Signing out devices ends their access. Affected devices will need to sign in again.</p>
+                  {confirmLogout ? <div className="portal-confirm-action" role="alert"><p>Sign out all devices covered by your account? Your current session will also end.</p><div><Button type="button" variant="outline" onClick={() => setConfirmLogout(false)} disabled={logoutAllMutation.isPending}>Cancel</Button><Button type="button" variant="destructive" onClick={() => logoutAllMutation.mutate()} disabled={logoutAllMutation.isPending}><LogOut aria-hidden="true" />{logoutAllMutation.isPending ? "Signing out…" : "Confirm sign-out"}</Button></div></div>
+                    : <Button type="button" variant="outline" className="portal-danger-button" onClick={() => setConfirmLogout(true)}><LogOut aria-hidden="true" />Sign out all devices</Button>}
                 </div>
               </SettingsCard>
-              <SettingsCard title="Balance preferences" description="Choose refund and overdraft behavior." icon={ShieldCheck}>
-                <ToggleRule id="auto-refund" label="Refund failed messages" description="Return credits for invalid phone numbers or failed deliveries." checked={settings.autoRefundEnabled} onChange={(value) => updateSetting("autoRefundEnabled", value)} />
-                <ToggleRule id="overdraft-protection" label="Prevent negative balances" description="Require sufficient credits before launching or processing campaigns." checked={settings.strictOverdraftProtection} onChange={(value) => updateSetting("strictOverdraftProtection", value)} />
-                <div className="portal-rule-summary" data-tone={settings.strictOverdraftProtection ? "default" : "warning"}><strong>{settings.strictOverdraftProtection ? "Overdraft protection selected" : "Overdraft protection turned off"}</strong><p>{settings.strictOverdraftProtection ? "This preference requires enough credits to cover a campaign." : "This preference allows balances to drop below zero. Review it before saving."}</p></div>
-              </SettingsCard>
             </div>}
-          </section>
 
-          <div className="portal-savebar">
-            <div className="portal-savebar-status" data-dirty={dirty} role="status" aria-live="polite">{dirty ? <CircleDot aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}<span>{saveNotice || (dirty ? "You have unsaved changes" : "No unsaved changes")}</span></div>
-            <div className="portal-savebar-actions"><Button type="button" variant="outline" onClick={handleReset}><RotateCcw aria-hidden="true" />Restore defaults</Button><Button type="submit" disabled={!dirty}><Save aria-hidden="true" />Save changes</Button></div>
-          </div>
-        </form>
-      )}
+            {activeTab === "billing" && (
+              <CreditsAccessSettings settings={settings} errors={errors} updateSetting={updateSetting} changeExpiry={changeExpiry} />
+            )}
+
+            <div className="portal-savebar">
+              <div className="portal-savebar-status" data-dirty={dirty} role="status" aria-live="polite">
+                {dirty ? <CircleDot aria-hidden="true" /> : <CheckCircle2 aria-hidden="true" />}
+                <span>{saveNotice || (dirty ? "Unsaved platform changes" : "Platform changes saved")}</span>
+              </div>
+              <div className="portal-savebar-actions">
+                <Button type="button" variant="outline" disabled={updatePlatformMutation.isPending} onClick={handleReset}><RotateCcw aria-hidden="true" />Restore defaults</Button>
+                <Button type="submit" disabled={!dirty || updatePlatformMutation.isPending}><Save aria-hidden="true" />{updatePlatformMutation.isPending ? "Saving…" : "Save changes"}</Button>
+              </div>
+            </div>
+          </form>
+        )}
+        <div hidden={activeTab !== "campaigns"}>
+          <CampaignMediaSettings />
+        </div>
+      </section>
     </div>
-    </>
   );
 }

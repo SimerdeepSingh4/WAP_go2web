@@ -33,12 +33,14 @@ import api from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { initialCampaignReportRows } from "../../../../../../shared/campaignContacts.js";
-import { normalizeDuplicateRows } from "@campaign-sheet";
+import { BASE_COLUMNS, normalizeDuplicateRows } from "@campaign-sheet";
 import { number, published } from "@/lib/format";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "../../lib/draftStorage";
+import { reportCreditPlan } from "../../lib/reportPreview";
 import OriginalUploadPreview from "../report/OriginalUploadPreview";
+import ExcelColumnsDialog from "../report/ExcelColumnsDialog";
 
 const digits = (v) => String(v ?? "").replace(/\D/g, "") || String(v ?? "").trim();
 
@@ -83,10 +85,6 @@ export default function CampaignCategoryCards({ campaign }) {
   const draftSaveTimer = useRef(null);
 
   const isCategorized = Boolean(campaign.campaignCreditCharge || campaign.category === "CAMPAIGN");
-  const rate = isCategorized
-    ? 1
-    : campaign.rateSnapshot ||
-      (campaign.userId?.ratePerMsg > 0 ? campaign.userId.ratePerMsg : 12);
 
   /* ---------------- 1. Extract Original Upload Sequence ---------------- */
   // Preserves the EXACT sequence in which the user uploaded their phone numbers
@@ -110,6 +108,7 @@ export default function CampaignCategoryCards({ campaign }) {
 
   const [cardLabels, setCardLabels] = useState(campaign.recipientCategoryLabels || {});
   const [maskNumbers, setMaskNumbers] = useState(campaign.maskReportNumbers !== false);
+  const [excelColumns, setExcelColumns] = useState(campaign.excelColumns ?? null);
   const [savedRevision, setSavedRevision] = useState(campaign.spreadsheetRevision || 0);
   const [renameCard, setRenameCard] = useState(null);
   const [renameValue, setRenameValue] = useState("");
@@ -195,8 +194,8 @@ export default function CampaignCategoryCards({ campaign }) {
   });
 
   const currentSnapshot = useMemo(
-    () => JSON.stringify({ customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers }),
-    [customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers]
+    () => JSON.stringify({ customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }),
+    [customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]
   );
   const [serverSnapshot, setServerSnapshot] = useState(currentSnapshot);
   const hasLocalEdits = currentSnapshot !== serverSnapshot;
@@ -212,7 +211,8 @@ export default function CampaignCategoryCards({ campaign }) {
         if (draft.cardStatuses) setCardStatuses((prev) => ({ ...prev, ...draft.cardStatuses }));
         setCardTexts(draft.cardTexts || {});
         if (typeof draft.maskNumbers === "boolean") setMaskNumbers(draft.maskNumbers);
-        toast.add({ title: "Unfinished report edits restored", description: "Your category changes are ready to continue.", type: "info" });
+        if (Object.hasOwn(draft, "excelColumns")) setExcelColumns(draft.excelColumns);
+        toast.add({ title: "Unfinished report edits restored", type: "info" });
       }
       setDraftReady(true);
     }).catch(() => {
@@ -229,10 +229,10 @@ export default function CampaignCategoryCards({ campaign }) {
       return undefined;
     }
     draftSaveTimer.current = window.setTimeout(() => {
-      writeCampaignDraft(draftKey, { customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers }).catch(() => {});
+      writeCampaignDraft(draftKey, { customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }).catch(() => {});
     }, 250);
     return () => window.clearTimeout(draftSaveTimer.current);
-  }, [draftReady, draftKey, hasLocalEdits, customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers]);
+  }, [draftReady, draftKey, hasLocalEdits, customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]);
 
   // Read-only all contacts text
   const allContactsText = useMemo(() => {
@@ -251,39 +251,13 @@ export default function CampaignCategoryCards({ campaign }) {
       const billing = cardBillings[card.key] || card.defaultBilling || "keep";
       stats[card.key] = {
         count: lines.length,
+        phoneNumbers: lines,
         billing,
         status: cardStatuses[card.key] || card.defaultStatus || (billing === "refund" ? "failed" : "delivered"),
       };
     }
     return stats;
   }, [cardTexts, cardBillings, cardStatuses, allCards]);
-
-  /* ---------------- 6. Live Financial Breakdown ---------------- */
-  const liveFinancials = useMemo(() => {
-    let refundCount = 0;
-    let keepChargedCount = 0;
-
-    for (const stat of Object.values(cardStats)) {
-      if (stat.billing === "refund") {
-        refundCount += stat.count;
-      } else {
-        keepChargedCount += stat.count;
-      }
-    }
-
-    const totalAudience = originalUploadedNumbers.length;
-    const isFailedCampaign = campaign.status === "failed";
-    const refundAmount = isFailedCampaign ? campaign.creditsDeducted || 0 : refundCount * rate;
-    const chargedAmount = isFailedCampaign ? 0 : keepChargedCount * rate;
-
-    return {
-      totalAudience,
-      refundCount,
-      keepChargedCount,
-      refundAmount,
-      chargedAmount,
-    };
-  }, [cardStats, originalUploadedNumbers, rate, campaign.status, campaign.creditsDeducted]);
 
   /* ---------------- 7. Auto-Sync Textarea Handler ---------------- */
   // When admin pastes/types into cardKey:
@@ -457,33 +431,23 @@ export default function CampaignCategoryCards({ campaign }) {
   /* ---------------- 14. Save Draft or Publish Report ---------------- */
   // CRITICAL: Builds entries in the EXACT original sequence uploaded by the user!
   const [isDownloading, setIsDownloading] = useState(false);
-  const buildCurrentEntries = () => {
+  const currentEntries = useMemo(() => {
       // Build a reverse map from phoneNumber -> { cardKey, cardLabel, billingAction, status }
       const phoneToCardMap = new Map();
       const cardDefaults = new Map();
       for (const card of allCards) {
-        const text = cardTexts[card.key] || "";
-        const billing = cardBillings[card.key] || card.defaultBilling || "keep";
-        const status = cardStatuses[card.key] || card.defaultStatus || (billing === "refund" ? "failed" : "delivered");
-        cardDefaults.set(card.key, {
+        const { billing, status, phoneNumbers } = cardStats[card.key];
+        const cardInfo = {
           cardKey: card.key,
           cardLabel: card.label,
           billingAction: billing,
           status,
-        });
-        const lines = text
-          .split(/\r?\n/)
-          .map(digits)
-          .filter((p) => p.length >= 7);
+        };
+        cardDefaults.set(card.key, cardInfo);
 
-        for (const phone of lines) {
+        for (const phone of phoneNumbers) {
           if (card.key === "duplicate" && phoneToCardMap.has(phone)) continue;
-          phoneToCardMap.set(phone, {
-            cardKey: card.key,
-            cardLabel: card.label,
-            billingAction: billing,
-            status,
-          });
+          phoneToCardMap.set(phone, cardInfo);
         }
       }
 
@@ -532,18 +496,19 @@ export default function CampaignCategoryCards({ campaign }) {
         }
       }
 
-    const duplicateCard = cardDefaults.get("duplicate");
-    return normalizeDuplicateRows(finalEntries, {
-      status: duplicateCard?.status,
-      billingAction: duplicateCard?.billingAction,
-    });
-  };
+      const duplicateCard = cardDefaults.get("duplicate");
+      return normalizeDuplicateRows(finalEntries, isCategorized ? {
+        status: duplicateCard?.status,
+        billingAction: duplicateCard?.billingAction,
+      } : undefined);
+  }, [allCards, cardStats, isCategorized, originalUploadedNumbers]);
+  const creditPlan = useMemo(() => reportCreditPlan(campaign, currentEntries), [campaign, currentEntries]);
 
   const handleDownloadExcel = async () => {
     setIsDownloading(true);
     try {
       const response = await api.post(`/campaigns/${campaign._id}/recipient-report/export`, {
-        entries: buildCurrentEntries(), spreadsheetColumns: campaign.spreadsheetColumns,
+        entries: currentEntries, spreadsheetColumns: campaign.spreadsheetColumns, excelColumns,
         originalEntries: originalUploadedNumbers.map(({ rowNumber, phoneNumber }) => ({ rowNumber, phoneNumber })),
         cards: allCards.map((card) => {
           const billingAction = cardBillings[card.key] || card.defaultBilling || "keep";
@@ -576,16 +541,15 @@ export default function CampaignCategoryCards({ campaign }) {
     try {
       setIsSaving(true);
 
-      const finalEntries = buildCurrentEntries();
-
       const response = await api.put(`/campaigns/${campaign._id}/recipients-management`, {
-        entries: finalEntries,
+        entries: currentEntries,
         customTabs: customCards,
         recipientCategoryLabels: cardLabels,
         maskReportNumbers: maskNumbers,
         saveMode,
         spreadsheetRevision: savedRevision,
         spreadsheetColumns: campaign.spreadsheetColumns,
+        excelColumns,
         status: saveMode === "publish" ? "completed" : undefined,
       });
       setSavedRevision(response.data.data.spreadsheetRevision);
@@ -597,8 +561,8 @@ export default function CampaignCategoryCards({ campaign }) {
         toast.add({
           title: "Report published & Campaign completed",
           description: `Processed ${number(
-            liveFinancials.refundCount
-          )} refunds (+${number(liveFinancials.refundAmount)} credits) to creator wallet.`,
+            creditPlan.refundCount
+          )} refunds (+${number(creditPlan.refundAmount)} credits) to creator wallet.`,
           type: "success",
         });
 
@@ -636,7 +600,7 @@ export default function CampaignCategoryCards({ campaign }) {
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground select-none"><span>{maskNumbers ? "Encrypted numbers" : "Decrypted numbers"}</span><input type="checkbox" role="switch" checked={maskNumbers} disabled={isSaving} onChange={(event) => setMaskNumbers(event.target.checked)} title="Show numbers as 9198XXXXXX10 or 98XXXXXX10 in the campaign creator's report" className="portal-toggle !mt-0" /></label>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-
+            <ExcelColumnsDialog columns={campaign.spreadsheetColumns?.length ? campaign.spreadsheetColumns : BASE_COLUMNS} value={excelColumns} onChange={setExcelColumns} disabled={isSaving || isStarting} />
             <Button type="button" variant="outline" size="sm" onClick={handleDownloadExcel} disabled={isDownloading || isSaving || isStarting || originalUploadedNumbers.length === 0}>{isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Download Excel</Button>
             <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory} disabled={isSaving}><Plus className="size-3.5" /> Add category</Button>
             {campaign.status === "pending" && <Button type="button" variant="outline" size="sm" onClick={handleStartCampaign} disabled={isStarting || isSaving}>{isStarting ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} Start campaign</Button>}
@@ -646,9 +610,9 @@ export default function CampaignCategoryCards({ campaign }) {
         </div>
         <div data-tour="report-editor-summary" className="border-t border-border bg-muted/15 p-3">
           <OverviewMetricCards columns={3} className="overview-metrics-compact" label="Report editor summary" items={[
-            { label: "Audience", value: liveFinancials.totalAudience, caption: "Submitted recipients", icon: Users, accent: true },
-            { label: "Charged", value: liveFinancials.chargedAmount, caption: "Credits", icon: Wallet },
-            { label: "Refund", value: liveFinancials.refundAmount, caption: "Credits", icon: RotateCcw },
+            { label: "Audience", value: originalUploadedNumbers.length, caption: "Submitted recipients", icon: Users, accent: true },
+            { label: "Charged", value: creditPlan.chargedAmount, caption: "Credits", icon: Wallet },
+            { label: "Refund", value: creditPlan.refundAmount, caption: "Credits", icon: RotateCcw },
           ]} />
         </div>
       </section>

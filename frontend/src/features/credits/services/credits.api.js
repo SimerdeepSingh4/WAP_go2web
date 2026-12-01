@@ -6,6 +6,7 @@ export const creditsApi = {
   // Rates
   getRates: (params, signal) => get("/credits/rates", params, signal),
   setRate: async (body) => (await api.post("/credits/rates", body)).data,
+  setBuyerButtonCampaignRate: async ({ buyerId, ratePaisa }) => (await api.patch(`/credits/rates/${buyerId}/button-campaign`, { ratePaisa })).data,
 
   // Payment Instructions
   getPaymentInstructions: (_, signal) => get("/credits/payment-instructions", undefined, signal),

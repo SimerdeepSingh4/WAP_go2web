@@ -29,6 +29,18 @@ export function useSetCreditRate(onSuccess) {
   });
 }
 
+export function useSetBuyerButtonCampaignRate() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: creditsApi.setBuyerButtonCampaignRate,
+    onSuccess: () => {
+      toast.add({ title: "Button campaign rate saved", type: "success" });
+      return queryClient.invalidateQueries({ queryKey: ["creditRates"] });
+    },
+    onError: (error) => toast.add({ title: "Could not save the button rate", description: error.response?.data?.message || error.message, type: "error" }),
+  });
+}
+
 export function usePaymentInstructions(enabled = true) {
   const { user } = useAuth();
   return useQuery({

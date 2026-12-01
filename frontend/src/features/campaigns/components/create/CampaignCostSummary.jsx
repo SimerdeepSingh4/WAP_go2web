@@ -5,7 +5,7 @@ import { number } from "@/lib/format";
 import "./campaign-cost-summary.css";
 
 export default function CampaignCostSummary({
-  enteredCount, totalRecipients, estimatedCost, hasInsufficientCredits,
+  enteredCount, totalRecipients, estimatedCost, buttonSurchargeCredits, pricingError, hasInsufficientCredits,
   isAdmin, currentBalance, remainingBalance, checks, submitDisabled, isPending, onCancel,
 }) {
   const completed = checks.filter((check) => check.ok).length;
@@ -28,13 +28,14 @@ export default function CampaignCostSummary({
         <div className="campaign-cost-estimate" data-insufficient={hasInsufficientCredits}>
           <span className="campaign-cost-eyebrow">Required Campaign Credits</span>
           <p className="campaign-cost-amount">{number(estimatedCost)} <span>credits</span></p>
-          <p className="campaign-cost-calculation">{number(count)} {count === 1 ? "recipient" : "recipients"} (1 credit each)</p>
+          {!pricingError && <p className="campaign-cost-calculation">{buttonSurchargeCredits ? `${number(count)} base + ${number(buttonSurchargeCredits)} button surcharge` : `${number(count)} ${count === 1 ? "recipient" : "recipients"} (1 credit each)`}</p>}
         </div>
         <dl className="campaign-cost-wallet">
           <div><dt>Available credits</dt><dd>{isAdmin ? "Unlimited" : number(currentBalance)}{!isAdmin && <span> credits</span>}</dd></div>
           <div><dt>After submission</dt><dd data-negative={!isAdmin && remainingBalance < 0}>{isAdmin ? "Unlimited" : number(remainingBalance)}{!isAdmin && <span> credits</span>}</dd></div>
         </dl>
         {isAdmin && <p className="campaign-cost-billing-note"><Info aria-hidden="true" /><span>Every entered row is charged, including duplicates.</span></p>}
+        {pricingError && <p className="campaign-cost-alert" role="status">{pricingError}</p>}
         {hasInsufficientCredits && <p className="campaign-cost-alert" role="alert">You need <strong>{number(estimatedCost - currentBalance)} more Campaign Credits</strong> to submit this campaign.</p>}
       </section>
 

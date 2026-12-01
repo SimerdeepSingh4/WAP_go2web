@@ -50,7 +50,7 @@ export default function CampaignReviewDialog({
               <div><dt>Submitted rows</dt><dd>{number(totalRecipients)}</dd>
               </div>
               <div><dt>Required Campaign Credits</dt><dd>{number(estimatedCost)} <span>credits</span>
-                <p>1 credit per submitted row</p></dd>
+                <p>{estimate?.buttonSurchargeCredits ? `${number(totalRecipients)} base + ${number(estimate.buttonSurchargeCredits)} button surcharge` : "1 credit per submitted row"}</p></dd>
               </div>
             </dl>
             <div className="campaign-review-balance"><span>Available credits</span><strong>{isAdmin ? "Unlimited" : `${number(availableCredits ?? estimate?.available)} credits`}</strong></div>

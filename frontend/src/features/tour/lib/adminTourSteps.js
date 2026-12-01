@@ -57,13 +57,11 @@ export const adminPageTours = {
     step('.portal-page-heading', "Manage wallets and credits", "Manage Wallets opens current balances. Add Credits starts a new allocation."),
   ]),
   settings: page("settings", "Operating rules", "Explore campaign, device, and billing preferences, and manage signed-in sessions.", [
-    step('.portal-settings-notice', "Where preferences apply", "Preferences are saved in this browser only and do not update server rules. Device sign-out actions apply immediately."),
-    step('.portal-settings-summary', "Your current preferences", "This summary shows your selected daily campaign allowance, sending window, and device limit."),
-    step('#operating-tab-campaigns', "Campaign preferences", "The Campaigns tab contains daily allowances, sending hours, and behavior outside the sending window."),
+    step('.admin-settings .portal-settings-tabs', "Find a setting", "Use the tabs to switch between campaign, credit, device, and branding settings."),
+    step('#operating-tab-campaigns', "Campaign preferences", "Manage daily submission limits, sending hours, and upload sizes in Campaigns. Save upload limits from their own card."),
+    step('#operating-tab-billing', "Rates and balances", "Credits & access groups account expiry, wallet policies, and a shortcut to edit selling rates."),
     step('#operating-tab-devices', "Device access", "The Devices tab contains limit preferences and live signed-in sessions. Disconnect ends a session immediately. Signing out all devices also ends your current session."),
-    step('#operating-tab-billing', "Rates and balances", "The Billing tab contains default recipient rates, low-balance thresholds, default account expiry, refund preferences, and overdraft protection."),
-    step('.portal-settings-panel', "Edit the selected category", "Review the active tab's fields and explanations. Address validation messages before saving. Switch tabs after this walkthrough to explore each category."),
-    step('.portal-savebar', "Save your preferences", "Save changes keeps edits in this browser. Restore defaults resets the form; save afterward to keep the defaults."),
+    step('.admin-settings .portal-savebar', "Save platform changes", "Save changes applies platform rules. Restore defaults fills in the defaults for those rules so you can review them before saving."),
   ]),
   detail: page("campaign-detail", "Campaign details", "Inspect content, schedule, recipients, and available management actions.", [
     step(target("campaign-header"), "Identity, status, and actions", "Review title, owner, dates, and schedule. Available controls let you manage status, launch or reschedule eligible campaigns, cancel, and open report tools."),

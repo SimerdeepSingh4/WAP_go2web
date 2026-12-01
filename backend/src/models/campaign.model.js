@@ -3,10 +3,17 @@ import mongoose from "mongoose";
 import { messageTextFromHtml } from "../helpers/message.helper.js";
 import { campaignReference } from "../helpers/campaign-reference.js";
 import { CTA_LABEL_LIMIT } from "../../../shared/campaignCta.js";
+import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
 
 const campaignCreditChargeSchema = new mongoose.Schema({
     transactionId: { type: mongoose.Schema.Types.ObjectId, ref: "Transaction", required: true },
     submittedRowCount: { type: Number, min: 1, validate: Number.isSafeInteger, required: true },
+    buttonPricing: {
+        type: new mongoose.Schema({
+            regularRateInr: { type: String, required: true },
+            buttonRatePaisa: { type: Number, validate: isButtonRatePaisa, required: true },
+        }, { _id: false }),
+    },
 }, { _id: false });
 
 const campaignSchema = new mongoose.Schema(
@@ -373,6 +380,7 @@ const campaignSchema = new mongoose.Schema(
             },
         ],
         spreadsheetColumns: { type: [mongoose.Schema.Types.Mixed], default: [] },
+        excelColumns: { type: [mongoose.Schema.Types.Mixed], default: null },
         spreadsheetRevision: { type: Number, default: 0 },
         draftReportNotes: { type: String, default: "", maxlength: 4000 },
         maskReportNumbers: { type: Boolean, default: true },

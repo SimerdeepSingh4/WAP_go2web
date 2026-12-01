@@ -7,7 +7,8 @@ import { RecentCampaigns, AccountList } from "@/features/dashboard/components/Ov
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { useResellerQuery } from "../hooks/useReseller";
 import { useCreditRates } from "@/features/credits/hooks/useCredits";
-import { formatCreditRatePaisa } from "@/lib/format";
+import { buttonCampaignRateLabel, formatCreditRatePaisa } from "@/lib/format";
+import { hasCampaignButtonAccess } from "../../../../../shared/campaignCreditPricing.js";
 import DashboardGreeting from "@/features/dashboard/components/DashboardGreeting";
 
 export default function Overview() {
@@ -80,7 +81,8 @@ export default function Overview() {
           { label: "Campaign", value: formatCreditRatePaisa(purchaseRates?.CAMPAIGN?.unitPriceInr), valueSuffix: "paise/credit", loading: rates.isPending },
           { label: "Number filtering", value: formatCreditRatePaisa(purchaseRates?.NUMBER_FILTERING?.unitPriceInr), valueSuffix: "paise/credit", loading: rates.isPending },
         ],
-        caption: rates.isError ? "Pricing unavailable" : null,
+        caption: rates.isError ? "Pricing unavailable" : rates.isSuccess && hasCampaignButtonAccess(signedInUser)
+          ? buttonCampaignRateLabel(rates.data.campaignButtonRatePaisa) : null,
         icon: Coins,
         path: "/reseller/credits?recharge=new",
         tone: "purple",

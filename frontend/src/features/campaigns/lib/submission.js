@@ -1,17 +1,23 @@
 import { campaignRecipientError, campaignRecipientLines } from "../../../../../shared/campaignRecipients.js";
+import { campaignCreditsForRows } from "../../../../../shared/campaignCreditPricing.js";
 
-// Replace rate-multiplied usage calculation with submitted row count (1 Campaign Credit per submitted row).
-export function campaignEstimate({ role, ratePerMsg, balance, recipients, availableCredits }) {
+export function campaignEstimate({ role, balance, recipients, availableCredits, buttonPricing }) {
   const unlimited = role === "Super Admin";
   const rate = 1;
-  const cost = unlimited ? 0 : Number(recipients) || 0;
+  const baseCredits = unlimited ? 0 : Number(recipients) || 0;
   const effectiveBalance = availableCredits != null ? Number(availableCredits) : Number(balance) || 0;
+  let cost = baseCredits;
+  if (!unlimited && buttonPricing) {
+    try { cost = campaignCreditsForRows(baseCredits, buttonPricing); }
+    catch (error) { return { rate, cost: null, remaining: null, insufficient: false, available: effectiveBalance, pricingError: error.message }; }
+  }
   return {
     rate,
     cost,
     remaining: unlimited ? null : effectiveBalance - cost,
     insufficient: !unlimited && cost > effectiveBalance,
     available: effectiveBalance,
+    ...(buttonPricing && !unlimited && { buttonSurchargeCredits: cost - baseCredits }),
   };
 }
 

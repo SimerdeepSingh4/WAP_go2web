@@ -48,11 +48,45 @@ test("preview caps refunds like publication and preserves an explicitly cleared 
   assert.equal(sheet.notes, "");
 });
 
+test("review keeps the report credit split visible for both exempt and billed campaigns", () => {
+  const recipientEntries = Array.from({ length: 36 }, (_, index) => ({
+    rowNumber: index + 1,
+    phoneNumber: String(919876543200 + index),
+    status: index < 4 ? "delivered" : "failed",
+    billingAction: index < 4 ? "keep" : "refund",
+  }));
+  const campaign = { category: "CAMPAIGN", recipientEntries };
+  const exempt = buildCampaignReportPreview({ ...campaign, creditsDeducted: 0, userId: { role: "Super Admin" } }).publishedSpreadsheet.summary;
+  assert.deepEqual(exempt.creditPlan, { chargedAmount: 4, refundAmount: 32, refundCount: 32 });
+  assert.equal(exempt.creditsCharged, 0);
+  assert.equal(exempt.creditsRefunded, 0);
+
+  const billed = buildCampaignReportPreview({ ...campaign, creditsDeducted: 36 }).publishedSpreadsheet.summary;
+  assert.deepEqual(billed.creditPlan, exempt.creditPlan);
+  assert.equal(billed.creditsCharged, 36);
+  assert.equal(billed.creditsRefunded, 32);
+});
+
 test("formula errors block preview and publication", () => {
   assert.throws(() => buildCampaignReportPreview({
     spreadsheetColumns: [...BASE_COLUMNS, { id: "broken", label: "Broken", letter: "F", formula: "=1/0" }],
     recipientEntries: [{ rowNumber: 8, phoneNumber: "919876543210" }],
   }), /Fix formula errors/);
+});
+
+test("a button campaign preview rounds up the retained charge using the original prices", () => {
+  const summary = buildCampaignReportPreview({
+    category: "CAMPAIGN",
+    creditsDeducted: 134,
+    campaignCreditCharge: { submittedRowCount: 100, buttonPricing: { regularRateInr: "0.60", buttonRatePaisa: 80 } },
+    recipientEntries: Array.from({ length: 100 }, (_, index) => ({
+      rowNumber: index + 1,
+      phoneNumber: String(919876543200 + index),
+      billingAction: index < 26 ? "refund" : "keep",
+    })),
+  }).publishedSpreadsheet.summary;
+  assert.equal(summary.creditsRefunded, 35);
+  assert.deepEqual(summary.creditPlan, { refundCount: 26, refundAmount: 35, chargedAmount: 99 });
 });
 
 test("maskReportPhoneNumber shows 4 prefix digits for 12-digit 91 numbers, 2 otherwise, keeping last 2 digits", () => {

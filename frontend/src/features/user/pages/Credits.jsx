@@ -9,7 +9,8 @@ import { PageHeading, QueryState, FilterSelect, DataTable, Pager, ClearFiltersBu
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { Lock, Coins, Send, PhoneCall, Zap, ShoppingCart } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { number, formatCreditRatePaisa } from "@/lib/format";
+import { buttonCampaignRateLabel, number, formatCreditRatePaisa } from "@/lib/format";
+import { hasCampaignButtonAccess } from "../../../../../shared/campaignCreditPricing.js";
 import { getAccountBalanceAfter, getTransactionDisplay, getCategoryDisplay } from "@/features/credits/lib/creditTransactionDisplay";
 import RechargeModal from "@/features/credits/components/RechargeModal";
 import PurchasesTable from "@/features/credits/components/PurchasesTable";
@@ -160,7 +161,9 @@ export default function UserCredits({ activity = false }) {
                   value: campaignPaisa != null ? campaignPaisa : "—",
                   valueSuffix: campaignPaisa != null ? "Paisa" : undefined,
                   loading: ratesQuery.isPending,
-                  caption: campaignPaisa != null ? "Price per campaign broadcast credit" : "Rate not configured",
+                  caption: hasCampaignButtonAccess(user) && ratesQuery.isSuccess
+                    ? buttonCampaignRateLabel(ratesQuery.data.campaignButtonRatePaisa)
+                    : campaignPaisa != null ? "Price per campaign broadcast credit" : "Rate not configured",
                   icon: Coins,
                 },
                 {

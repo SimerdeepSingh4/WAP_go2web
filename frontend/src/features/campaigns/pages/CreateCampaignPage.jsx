@@ -7,6 +7,7 @@ import { AlertTriangle, Lock, X } from "lucide-react";
 import { toast } from "@/components/ui/toast";
 import apiClient from "@/api/client";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import { useCreditRates } from "@/features/credits/hooks/useCredits";
 import { QueryState } from "@/features/dashboard/components/shared";
 import { campaignEstimate, parseRecipients, splitRecipientInput } from "../lib/submission";
 
@@ -24,6 +25,7 @@ import CampaignReviewDialog from "../components/create/CampaignReviewDialog";
 import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "../lib/draftStorage";
 import { MAX_CAMPAIGN_MEDIA, SINGLE_MEDIA_MESSAGE } from "../../../../../shared/campaignMedia.js";
 import { campaignLinkError, campaignNumberError, CTA_LABEL_LIMIT, DEFAULT_CALL_LABEL, DEFAULT_LINK_LABEL } from "../../../../../shared/campaignCta.js";
+import { formatDefaultCampaignTitle } from "../../../../../shared/campaignTitle.js";
 import "../components/create/create-campaign.css";
 
 function htmlToText(html) {
@@ -63,7 +65,7 @@ export default function CreateCampaignPage() {
   const accountId = user?.id || user?._id;
   const draftKey = accountId ? `campaign-create:${user?.role}:${accountId}` : null;
 
-  const [campaignTitle, setCampaignTitle] = useState("");
+  const [customTitle, setCustomTitle] = useState(null);
   const [campaignLink, setCampaignLink] = useState("");
   const [campaignLinkName, setCampaignLinkName] = useState(DEFAULT_LINK_LABEL);
   const [campaignNumber, setCampaignNumber] = useState("");
@@ -92,7 +94,8 @@ export default function CreateCampaignPage() {
     readCampaignDraft(draftKey).then((draft) => {
       if (!active) return;
       if (draft) {
-        setCampaignTitle(draft.campaignTitle || "");
+        const savedTitle = draft.campaignTitle || "";
+        setCustomTitle(savedTitle.trim() ? savedTitle : null);
         setCampaignLink(draft.campaignLink || "");
         setCampaignLinkName(draft.ctaLabelsVersion === 1 ? draft.campaignLinkName ?? DEFAULT_LINK_LABEL : draft.campaignLinkName || DEFAULT_LINK_LABEL);
         setCampaignNumber(draft.campaignNumber || "");
@@ -137,8 +140,16 @@ export default function CreateCampaignPage() {
   const dailyUsageQuery = useQuery({
     queryKey: ["campaignDailyUsage", user?.id || user?._id],
     queryFn: async () => (await apiClient.get("/campaigns/daily-usage")).data,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
   const dailyUsage = dailyUsageQuery.data;
+  const resolvedDefaultTitle = draftReady
+    ? dailyUsage?.defaultCampaignTitle ||
+      (dailyUsageQuery.isError && user?.username ? formatDefaultCampaignTitle(user.username, 1) : "")
+    : "";
+  const campaignTitle = customTitle ?? resolvedDefaultTitle;
+
   const isDailyLimitReached = !isAdmin && Boolean(dailyUsage && !dailyUsage.isUnlimited && dailyUsage.remainingToday <= 0);
 
   const wallet = balanceQuery.data?.wallet || {};
@@ -152,7 +163,14 @@ export default function CreateCampaignPage() {
   const { validRecipients, invalidCount, invalidEntries, enteredCount } = useMemo(() => parseRecipients(rawRecipients), [rawRecipients]);
   const validLineCount = Math.max(0, enteredCount - invalidCount);
   const totalRecipients = enteredCount;
-  const estimate = campaignEstimate({ role: user?.role, recipients: totalRecipients, availableCredits: currentBalance });
+  const usesPaidButtons = !isAdmin && Boolean((canAddCampaignLink && campaignLink.trim()) || (canAddCampaignNumber && campaignNumber.trim()));
+  const creditRates = useCreditRates({}, usesPaidButtons);
+  const buttonPricing = usesPaidButtons ? {
+    regularRateInr: creditRates.data?.purchaseRates?.CAMPAIGN?.unitPriceInr,
+    buttonRatePaisa: creditRates.data?.campaignButtonRatePaisa,
+  } : undefined;
+  const estimate = campaignEstimate({ role: user?.role, recipients: totalRecipients, availableCredits: currentBalance, buttonPricing });
+  const pricingError = usesPaidButtons && !creditRates.isSuccess ? "The button campaign rate is unavailable." : estimate.pricingError;
   const estimatedCost = estimate.cost;
   const remainingBalance = estimate.remaining;
   const hasInsufficientCredits = estimate.insufficient;
@@ -174,11 +192,11 @@ export default function CreateCampaignPage() {
     ...(phoneError ? [{ ok: false, target: "create-message", label: "Valid call button number" }] : []),
     { ok: validRecipients.length > 0 && invalidCount === 0, target: "create-recipients", label: "Valid recipient numbers" },
     { ok: Boolean(scheduleValid), target: "create-timing", label: scheduleType === "later" ? "Future schedule time" : "Delivery timing" },
-    { ok: !hasInsufficientCredits && !isLocked, target: "create-summary", label: "Enough credits" },
+    { ok: !pricingError && !hasInsufficientCredits && !isLocked, target: "create-summary", label: pricingError ? "Button campaign rate" : "Enough credits" },
     ...(!isAdmin && dailyUsage && !dailyUsage.isUnlimited ? [{ ok: !isDailyLimitReached, target: "campaign-form-alerts", label: "Daily campaign limit" }] : []),
   ];
 
-  const isDirty = Boolean(campaignTitle || campaignLink || campaignLinkName !== DEFAULT_LINK_LABEL || campaignNumber || campaignNumberName !== DEFAULT_CALL_LABEL || shareProfileDp || messageText || rawRecipients.trim() || totalMediaCount || scheduleType !== "now" || scheduledTime);
+  const isDirty = Boolean(customTitle !== null || campaignLink || campaignLinkName !== DEFAULT_LINK_LABEL || campaignNumber || campaignNumberName !== DEFAULT_CALL_LABEL || shareProfileDp || messageText || rawRecipients.trim() || totalMediaCount || scheduleType !== "now" || scheduledTime);
 
   useEffect(() => {
     if (!draftReady || !draftKey) return undefined;
@@ -326,6 +344,11 @@ export default function CreateCampaignPage() {
     },
     onError: (err) => {
       const msg = err?.response?.data?.message || err?.message || "Unable to submit campaign. Please verify your inputs.";
+      if (err?.response?.data?.code === "CAMPAIGN_BUTTON_PRICING") {
+        queryClient.invalidateQueries({ queryKey: ["creditRates"] });
+        setReviewPayload(null);
+        setFormError(msg);
+      }
       toast.add({ title: "Campaign submission failed", description: msg, type: "error" });
     },
   });
@@ -364,11 +387,13 @@ export default function CreateCampaignPage() {
     if (/\{\{[\s\S]*?\}\}/.test(messageBody)) return setFormError("Dynamic variables like {{...}} are not allowed. Please enter static text only.");
     if (invalidCount > 0) return setFormError(`Correct ${invalidCount} invalid recipient ${invalidCount === 1 ? "line" : "lines"}. Every number must contain 10 to 12 digits and be on its own line.`);
     if (validRecipients.length === 0) return setFormError("Add at least one recipient number with 10 to 12 digits.");
+    if (pricingError) return setFormError(pricingError);
     if (hasInsufficientCredits) return setFormError(`Insufficient Campaign Credits. You need ${estimatedCost} credits but currently hold ${currentBalance}.`);
 
     const formData = new FormData();
     formData.append("category", "CAMPAIGN");
     formData.append("campaignTitle", campaignTitle.trim());
+    if (usesPaidButtons) formData.append("expectedCampaignCredits", String(estimatedCost));
     if (canAddCampaignLink && campaignLink.trim()) {
       formData.append("campaignLink", campaignLink.trim());
       if (campaignLinkName.trim()) {
@@ -389,7 +414,8 @@ export default function CreateCampaignPage() {
     if (media.video) formData.append("video", media.video.file);
     if (media.pdf) formData.append("documents", media.pdf.file);
 
-    setReviewPayload(formData);
+    createCampaignMutation.reset();
+    setReviewPayload({ formData, estimate });
   };
 
   // Redirect only after all hooks have run
@@ -402,6 +428,7 @@ export default function CreateCampaignPage() {
     user?.isPreview ||
     (!isAdmin && !balanceQuery.isSuccess) ||
     isLocked ||
+    Boolean(pricingError) ||
     hasInsufficientCredits ||
     isOverCharacterLimit ||
     isDailyLimitReached;
@@ -472,7 +499,7 @@ export default function CreateCampaignPage() {
           <div className="campaign-compose-fields">
             <CampaignDetailsSection
               campaignTitle={campaignTitle}
-              onCampaignTitleChange={setCampaignTitle}
+              onCampaignTitleChange={setCustomTitle}
               scheduleType={scheduleType}
               onScheduleTypeChange={setScheduleType}
               scheduledTime={scheduledTime}
@@ -562,6 +589,8 @@ export default function CreateCampaignPage() {
             enteredCount={enteredCount}
             totalRecipients={totalRecipients}
             estimatedCost={estimatedCost}
+            buttonSurchargeCredits={estimate.buttonSurchargeCredits}
+            pricingError={pricingError ? creditRates.isPending ? "Loading the button campaign rate…" : pricingError : undefined}
             hasInsufficientCredits={hasInsufficientCredits}
             isAdmin={isAdmin}
             currentBalance={currentBalance}
@@ -590,20 +619,20 @@ export default function CreateCampaignPage() {
         campaignNumberName={campaignNumberName}
         shareProfileDp={canShareProfileDp ? shareProfileDp : false}
         totalRecipients={totalRecipients}
-        estimate={estimate}
-        estimatedCost={estimatedCost}
+        estimate={reviewPayload?.estimate ?? estimate}
+        estimatedCost={reviewPayload?.estimate.cost ?? estimatedCost}
         isAdmin={isAdmin}
-        availableCredits={currentBalance}
-        remainingBalance={remainingBalance}
+        availableCredits={reviewPayload?.estimate.available ?? currentBalance}
+        remainingBalance={reviewPayload?.estimate.remaining ?? remainingBalance}
         scheduleType={scheduleType}
         scheduledTime={scheduledTime}
         totalMediaCount={totalMediaCount}
         mediaName={Object.values(media).find(Boolean)?.name}
         error={createCampaignMutation.error}
         onSubmit={() => {
-          if (submitting.current) return;
+          if (submitting.current || !reviewPayload) return;
           submitting.current = true;
-          createCampaignMutation.mutate(reviewPayload);
+          createCampaignMutation.mutate(reviewPayload.formData);
         }}
       />
     </div>

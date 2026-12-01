@@ -175,7 +175,7 @@ html[data-branded="true"] [data-sidebar="sidebar"][data-mobile="true"]:has(.port
 .portal-greeting h1 { color: var(--foreground); font-weight: 600; }
 .portal-greeting-label { text-transform: none; letter-spacing: 0; font-size: 13px; }
 .portal-greeting h1 span { font-weight: 650; }
-.portal-text-link, .portal-credit-value, .portal-role-badge, .portal-rule-summary > strong, .portal-rule-summary[data-tone="warning"] > strong, .portal-session-title span, .portal-expiry-presets button[aria-pressed="true"], .portal-metric-accent .portal-metric-value { color: var(--foreground); }
+.portal-text-link, .portal-credit-value, .portal-role-badge, .portal-rule-summary > strong, .portal-rule-summary[data-tone="warning"] > strong, .portal-session-title span, .portal-metric-accent .portal-metric-value { color: var(--foreground); }
 .portal-account { min-width: 0; height: auto !important; min-height: 42px; gap: 10px; padding: 4px 10px 4px 6px !important; border-radius: 10px; transition: background-color .15s ease; }
 .portal-account:hover, .portal-account[data-state="open"] { background: var(--sidebar-hover) !important; color: var(--foreground); }
 .portal-account svg { color: var(--muted-foreground); transition: color .15s ease; }

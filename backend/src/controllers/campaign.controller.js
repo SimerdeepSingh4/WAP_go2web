@@ -12,7 +12,7 @@ import { notifyUser, notifyRole, notifyReseller } from "../services/socket.servi
 import { scheduleCampaignJob, cancelCampaignJob } from "../queues/campaign.queue.js";
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
-import { normalizeColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable } from "../../../shared/campaignSpreadsheet.js";
+import { normalizeColumns, normalizeExcelColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
@@ -23,12 +23,15 @@ import { campaignContactRows, initialCampaignReportRows, originalCampaignEntries
 import { sanitizeRecipientInputAudit } from "../helpers/recipient-input-audit.js";
 import { isValidPhoneNumber } from "libphonenumber-js/max";
 import { campaignLinkError, campaignNumberError, DEFAULT_CALL_LABEL, DEFAULT_LINK_LABEL, normalizeCampaignCtaLabel } from "../../../shared/campaignCta.js";
+import { extractCampaignTitleNumber, formatDefaultCampaignTitle } from "../../../shared/campaignTitle.js";
 import { campaignMediaCategory } from "../helpers/campaign-media.js";
 import { getAccountMediaUploadLimits } from "../services/media-upload-limits.service.js";
 import { uploadCampaignMedia } from "../helpers/campaign-upload.js";
 import { campaignMediaCount, MAX_CAMPAIGN_MEDIA, normalizeCampaignAttachments, SINGLE_MEDIA_MESSAGE } from "../../../shared/campaignMedia.js";
 import { campaignRecipientError, campaignRecipientLines } from "../../../shared/campaignRecipients.js";
 import { getEffectiveDailyCampaignLimit } from "../services/platform-settings.service.js";
+import { getActivePurchaseRate, getEffectiveButtonCampaignRatePaisa, resolveSellerForBuyer } from "./credit-rate.controller.js";
+import { campaignCreditsForRefunds, campaignCreditsForRows } from "../../../shared/campaignCreditPricing.js";
 import { messageTextFromHtml } from "../helpers/message.helper.js";
 
 const campaignPostingReference = (campaign, purpose, delta) => `campaign:${campaign._id}:${purpose}:${campaign.spreadsheetRevision || 0}:${new Date(campaign.updatedAt || campaign.createdAt || 0).getTime()}:${delta}`;
@@ -401,14 +404,14 @@ export const exportRecipientDraft = async (req, res) => {
         if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only Super Admin can export draft recipients." });
         const campaign = await campaignModel.findById(req.params.id);
         if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
-        const { entries, spreadsheetColumns, cards = [], originalEntries = [] } = req.body;
+        const { entries, spreadsheetColumns, excelColumns = campaign.excelColumns, cards = [], originalEntries = [] } = req.body;
         if (!Array.isArray(entries) || !entries.length) return res.status(400).json({ success: false, message: "Add recipient numbers before downloading." });
         if (!Array.isArray(cards) || cards.length > 40 || cards.some((card) => !card || typeof card.key !== "string" || typeof card.label !== "string")) return res.status(400).json({ success: false, message: "Invalid recipient cards." });
         if (!Array.isArray(originalEntries)) return res.status(400).json({ success: false, message: "Invalid original recipient list." });
         const sheet = buildPublishedSheet(usesCampaignCredits(campaign) ? entries : normalizeDuplicateRows(entries), spreadsheetColumns);
         const workbook = xlsx.utils.book_new();
         const names = new Set();
-        const append = (label, rows) => {
+        const append = (label, rows, firstColumnWidth = 10) => {
             const base = String(label).replace(/[:\\/?*\[\]]/g, " ").replace(/^'+|'+$/g, "").trim().slice(0, 31) || "Category";
             let name = base;
             for (let suffix = 2; names.has(name.toLowerCase()); suffix++) {
@@ -417,11 +420,12 @@ export const exportRecipientDraft = async (req, res) => {
             }
             names.add(name.toLowerCase());
             const worksheet = xlsx.utils.aoa_to_sheet(rows);
-            worksheet["!cols"] = rows[0].map((_, index) => ({ wch: index === 0 ? 10 : 24 }));
+            worksheet["!cols"] = rows[0].map((header, index) => ({ wch: Math.max(index === 0 ? firstColumnWidth : 24, Math.min(44, String(header).length + 2)) }));
             xlsx.utils.book_append_sheet(workbook, worksheet, name);
         };
-        const { header, formatRow: values } = buildFormattedReportTable(sheet);
-        append("All recipients", [header, ...sheet.rows.map(values)]);
+        const { header, formatRow: values, rows } = buildFormattedReportTable(sheet, excelColumns);
+        const firstRecipientColumnWidth = excelColumns == null ? 10 : 24;
+        append("All recipients", rows, firstRecipientColumnWidth);
         append("Original upload", [["Row", "Phone number"], ...originalEntries.map((row) => [row.rowNumber, String(row.phoneNumber || "")])]);
         const byCard = new Map();
         for (const row of sheet.rows) {
@@ -429,7 +433,7 @@ export const exportRecipientDraft = async (req, res) => {
             byCard.get(row.tabKey).push(row);
         }
         append("Categories", [["Category", "Numbers", "Delivery Status", "Credit Status"], ...cards.map((card) => [card.label, byCard.get(card.key)?.length || 0, (card.deliveryStatus || (card.billingAction === "refund" ? "failed" : "delivered")) === "failed" ? "Failed" : "Delivered", card.billingAction === "refund" ? "Refunded" : "Charged"])]);
-        for (const card of cards) append(card.label, [header, ...(byCard.get(card.key) || []).map(values)]);
+        for (const card of cards) append(card.label, [header, ...(byCard.get(card.key) || []).map(values)], firstRecipientColumnWidth);
         const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         res.setHeader("Content-Disposition", 'attachment; filename="campaign-recipients.xlsx"');
@@ -508,10 +512,38 @@ export const downloadRecipientReport = async (req, res) => {
     }
 };
 
+async function getNextCampaignTitleSuggestion(user) {
+    const creatorName = String(user?.username || "").trim();
+    const escaped = creatorName ? creatorName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") : "";
+    const [totalCampaigns, matchingTitles] = await Promise.all([
+        campaignModel.countDocuments({ userId: user._id }),
+        escaped
+            ? campaignModel
+                  .find({
+                      userId: user._id,
+                      campaignTitle: { $regex: `^${escaped}\\d+$`, $options: "i" },
+                  })
+                  .select("campaignTitle")
+                  .lean()
+            : Promise.resolve([]),
+    ]);
+    let maxExistingNumber = 0;
+    for (const row of matchingTitles) {
+        maxExistingNumber = Math.max(maxExistingNumber, extractCampaignTitleNumber(creatorName, row.campaignTitle));
+    }
+    const nextCampaignNumber = Math.max(totalCampaigns + 1, maxExistingNumber + 1);
+    return {
+        totalCampaigns,
+        nextCampaignNumber,
+        defaultCampaignTitle: formatDefaultCampaignTitle(creatorName, nextCampaignNumber),
+    };
+}
+
 export const getCampaignDailyUsage = async (req, res) => {
     try {
         const user = req.user;
         if (user.role === "Super Admin") {
+            const titleInfo = await getNextCampaignTitleSuggestion(user);
             return res.json({
                 success: true,
                 isUnlimited: true,
@@ -519,18 +551,21 @@ export const getCampaignDailyUsage = async (req, res) => {
                 usedToday: 0,
                 remainingToday: null,
                 isCustom: false,
+                ...titleInfo,
             });
         }
 
         const startOfDay = new Date();
         startOfDay.setHours(0, 0, 0, 0);
 
-        const usedToday = await campaignModel.countDocuments({
-            userId: user._id,
-            createdAt: { $gte: startOfDay },
-        });
-
-        const effectiveLimit = await getEffectiveDailyCampaignLimit(user);
+        const [usedToday, effectiveLimit, titleInfo] = await Promise.all([
+            campaignModel.countDocuments({
+                userId: user._id,
+                createdAt: { $gte: startOfDay },
+            }),
+            getEffectiveDailyCampaignLimit(user),
+            getNextCampaignTitleSuggestion(user),
+        ]);
         const hasCustom = Number.isInteger(user.dailyCampaignLimit) && user.dailyCampaignLimit >= 1;
         const remainingToday = Math.max(0, effectiveLimit - usedToday);
 
@@ -541,6 +576,7 @@ export const getCampaignDailyUsage = async (req, res) => {
             usedToday,
             remainingToday,
             isCustom: hasCustom,
+            ...titleInfo,
         });
     } catch (error) {
         console.error("Error getting campaign daily usage:", error);
@@ -743,7 +779,22 @@ export const createCampaign = async (req, res) => {
         }
 
         const totalRecipients = recipients.length;
-        const requiredCredits = req.user.role === "Super Admin" ? 0 : totalRecipients;
+        let buttonPricing;
+        let requiredCredits = req.user.role === "Super Admin" ? 0 : totalRecipients;
+        if (requiredCredits > 0 && (normalizedCampaignLink || normalizedCampaignNumber)) {
+            const seller = await resolveSellerForBuyer(req.user, mongoSession);
+            const regularRate = await getActivePurchaseRate(seller?._id, req.user._id, "CAMPAIGN", mongoSession);
+            const buttonRatePaisa = await getEffectiveButtonCampaignRatePaisa(req.user._id, seller?._id, mongoSession);
+            buttonPricing = { regularRateInr: regularRate?.unitPriceInr.toString(), buttonRatePaisa };
+            try {
+                requiredCredits = campaignCreditsForRows(totalRecipients, buttonPricing);
+            } catch (error) {
+                throw Object.assign(reportError(error.message, 409), { code: "CAMPAIGN_BUTTON_PRICING" });
+            }
+            if (req.body.expectedCampaignCredits !== undefined && Number(req.body.expectedCampaignCredits) !== requiredCredits) {
+                throw Object.assign(reportError("Campaign pricing changed. Review the updated cost before submitting.", 409), { code: "CAMPAIGN_BUTTON_PRICING" });
+            }
+        }
         if (requiredCredits > 0) {
             const currentWallet = await walletModel.findOne({ userId: req.user._id }).session(mongoSession);
             const campaignAvailable = currentWallet?.creditBalances?.CAMPAIGN?.available ?? 0;
@@ -894,10 +945,12 @@ export const createCampaign = async (req, res) => {
                 toUser: req.user._id,
                 performedBy: req.user._id,
                 campaignId: req.creditCampaignId,
-                notes: 'Campaign charge for ' + totalRecipients + ' submitted rows, including ' + duplicateOccurrences + ' duplicates.',
+                notes: buttonPricing
+                    ? `Campaign charge for ${totalRecipients} submitted rows and a ${requiredCredits - totalRecipients} credit button surcharge.`
+                    : `Campaign charge for ${totalRecipients} submitted rows, including ${duplicateOccurrences} duplicates.`,
             });
             updatedWallet = posting.wallet;
-            campaignCreditCharge = { transactionId: posting.transaction._id, submittedRowCount: totalRecipients };
+            campaignCreditCharge = { transactionId: posting.transaction._id, submittedRowCount: totalRecipients, buttonPricing };
             creditDeduction = {
                 amount: requiredCredits,
                 remainingBalance: updatedWallet.creditBalances.CAMPAIGN.available,
@@ -1110,7 +1163,7 @@ export const getCampaigns = async (req, res) => {
 
         let query = campaignModel
             .find(filter)
-            .select("-recipientInputAudit -originalRecipients -recipients -recipientReport.records -recipientEntries -spreadsheetColumns -publishedSpreadsheet.rows -publishedSpreadsheet.columns -customRecipientTabs -deletedTabKeys -draftReportNotes -recipientCategoryLabels")
+            .select("-recipientInputAudit -originalRecipients -recipients -recipientReport.records -recipientEntries -spreadsheetColumns -excelColumns -publishedSpreadsheet.rows -publishedSpreadsheet.columns -publishedSpreadsheet.excelColumns -customRecipientTabs -deletedTabKeys -draftReportNotes -recipientCategoryLabels")
             .populate("userId", "username email role dp_img")
             .sort({ createdAt: -1 });
         if (limitNum > 0) query = query.limit(limitNum);
@@ -1282,9 +1335,19 @@ const originalCampaignDebit = (campaign, session) => transactionModel.findOne({
 
 async function settleCategoryReport(campaign, refundCount, actorId, session) {
     const { charged, settled } = await getCampaignRefundAccounting(campaign, session);
-    const netRefundDelta = refundCount - settled;
-    if (refundCount > charged) throw reportError("The report refunds exceed the original campaign charge.", 409);
-    campaign.campaignSummary.creditsRefunded = refundCount;
+    const charge = campaign.campaignCreditCharge;
+    let targetRefundAmount;
+    try {
+        if (charge?.buttonPricing && campaignCreditsForRows(charge.submittedRowCount, charge.buttonPricing) !== charged) {
+            throw new Error("The original button campaign charge could not be verified.");
+        }
+        targetRefundAmount = campaignCreditsForRefunds(charge, refundCount);
+    } catch (error) {
+        throw reportError(error.message, 409);
+    }
+    const netRefundDelta = targetRefundAmount - settled;
+    if (targetRefundAmount > charged) throw reportError("The report refunds exceed the original campaign charge.", 409);
+    campaign.campaignSummary.creditsRefunded = targetRefundAmount;
     if (!netRefundDelta) return null;
 
     const debit = await originalCampaignDebit(campaign, session);
@@ -1302,7 +1365,7 @@ async function settleCategoryReport(campaign, refundCount, actorId, session) {
         notes: netRefundDelta > 0 ? "Rejected recipient report refund." : "Published recipient report correction reversing an earlier refund.",
     });
     return {
-        netRefundDelta, targetRefundAmount: refundCount, previousRefundAmount: settled,
+        netRefundDelta, targetRefundAmount, previousRefundAmount: settled,
         newBalance: wallet.creditBalances.CAMPAIGN.available, category: "CAMPAIGN", transactionId: transaction._id,
     };
 }
@@ -2027,10 +2090,13 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             }
         }
         let sheetColumns;
+        let excelColumns;
         let publishedSheet;
         if (spreadsheetSave) {
           try {
             sheetColumns = normalizeColumns(spreadsheetColumns);
+            const layout = req.body.excelColumns === undefined ? campaign.excelColumns : req.body.excelColumns;
+            excelColumns = layout == null ? null : normalizeExcelColumns(layout, sheetColumns);
             const rowIds = new Set();
             const knownIds = new Set((campaign.recipientEntries || []).map((row) => row.rowNumber));
             const maxId = (campaign.recipientEntries || []).reduce((max, row) => Math.max(max, row.rowNumber), 0);
@@ -2181,6 +2247,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
         if (spreadsheetSave) {
             campaign.draftReportNotes = String(reportNotes ?? campaign.draftReportNotes ?? campaign.campaignSummary?.adminNotes ?? "").slice(0, 4000);
             campaign.spreadsheetColumns = sheetColumns;
+            campaign.excelColumns = excelColumns;
         }
         if (saveMode !== "draft") {
             campaign.recipientReport = {
@@ -2201,7 +2268,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             campaign.campaignSummary.failed = failedCount;
             await saveSpreadsheetRows(campaign._id, "published", publishedSheet.rows, mongoSession);
             campaign.publishedSpreadsheet = {
-                columns: publishedSheet.columns, status: campaign.status, notes: campaign.draftReportNotes, publishedAt, publishedBy: req.user._id,
+                columns: publishedSheet.columns, excelColumns, status: campaign.status, notes: campaign.draftReportNotes, publishedAt, publishedBy: req.user._id,
                 summary: {
                     total: entries.length, delivered: entries.filter((row) => ["delivered", "read"].includes(row.status)).length,
                     failed: entries.filter((row) => row.status === "failed").length, read: entries.filter((row) => row.status === "read").length,

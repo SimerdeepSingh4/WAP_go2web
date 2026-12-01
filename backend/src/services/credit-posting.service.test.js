@@ -458,6 +458,10 @@ test("explicit wallet locks still prevent spending after credit expiry is retire
 test("campaign CTA labels survive saving and invalid labels cannot create or charge campaigns", async () => {
     const user = await account("User", 20);
     await grantCampaignCredits(user);
+    const { default: PlatformSettings } = await import("../models/platformSettings.model.js");
+    await PlatformSettings.updateOne({ _id: "platform" }, { $set: { campaignButtonRatePaisa: 80 } }, { upsert: true });
+    await CreditPurchaseRate.create({ sellerId: admin._id, buyerId: user._id, category: CAMPAIGN_CREDITS, version: 1, unitPriceInr: "0.60", createdBy: admin._id });
+    user.createdBy = admin._id;
     user.featureAccess = { campaignLink: true, campaignNumber: true };
     const body = { campaignTitle: "CTA labels", messageBody: "An offer for you", recipients: ["919876543210"], schedule: "now", campaignLink: "https://example.test/offer", campaignLinkName: "Claim Deal", campaignNumber: "+1 (415) 555-1234", campaignNumberName: "Speak to Sales" };
     const invoke = async overrides => {
@@ -467,6 +471,7 @@ test("campaign CTA labels survive saving and invalid labels cannot create or cha
     };
     const created = await invoke({});
     assert.equal(created.statusCode, 201, JSON.stringify(created.body));
+    assert.equal(created.body.creditDeduction.amount, 2);
     const saved = await Campaign.findById(created.body.data._id).lean();
     assert.equal(saved.campaignLinkName, "Claim Deal");
     assert.equal(saved.campaignNumberName, "Speak to Sales");
@@ -484,6 +489,7 @@ test("campaign CTA labels survive saving and invalid labels cannot create or cha
     }
     const noCtas = await invoke({ campaignLink: "", campaignNumber: "", campaignLinkName: "", campaignNumberName: "" });
     assert.equal(noCtas.statusCode, 201, JSON.stringify(noCtas.body));
+    assert.equal(noCtas.body.creditDeduction.amount, 1);
     assert.equal(noCtas.body.data.campaignLinkName, "");
     assert.equal(noCtas.body.data.campaignNumberName, "");
 });

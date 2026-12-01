@@ -1,4 +1,7 @@
 export const REPORT_ROW_COLUMN_LABEL = "Row No.";
+export const MAX_EXCEL_COLUMNS = 50;
+
+const EXCEL_ROW_COLUMN_ID = "row:number";
 
 export const BASE_COLUMNS = [
   { id: "phoneNumber", label: "Recipient Number", letter: "A", field: "phoneNumber", width: 190 },
@@ -66,19 +69,57 @@ export function formatReportCellValue(column, value, row) {
   return value ?? "";
 }
 
-/** Build formatted headers and row matrices for report exports and previews. */
-export function buildFormattedReportTable(sheet) {
-  const columns = sheet?.columns || [];
-  const rows = sheet?.rows || [];
-  const header = [REPORT_ROW_COLUMN_LABEL, ...columns.map(formatReportColumnLabel)];
-  const formatRow = (row) => [
-    row?.rowNumber ?? "",
-    ...columns.map((column) => formatReportCellValue(column, row?.values?.[column.id] ?? "", row)),
+export function defaultExcelColumns(columns = BASE_COLUMNS) {
+  return [
+    { id: EXCEL_ROW_COLUMN_ID, label: REPORT_ROW_COLUMN_LABEL, hidden: false },
+    ...columns.map((column) => ({ id: column.id, label: formatReportColumnLabel(column), hidden: false })),
   ];
+}
+
+export function normalizeExcelColumns(layout, columns) {
+  const defaults = defaultExcelColumns(columns);
+  if (layout == null) return defaults;
+  if (!Array.isArray(layout) || layout.length > MAX_EXCEL_COLUMNS) throw new Error(`A report supports up to ${MAX_EXCEL_COLUMNS} Excel columns.`);
+
+  const labels = new Map(defaults.map(({ id, label }) => [id, label]));
+  const seen = new Set();
+  const result = [];
+  for (const item of layout) {
+    const id = item?.id;
+    if (typeof id !== "string" || seen.has(id)) throw new Error("Excel columns need unique IDs.");
+    seen.add(id);
+    const isTextColumn = /^text:[a-zA-Z0-9-]{1,64}$/.test(id);
+    if (!labels.has(id) && !isTextColumn) continue;
+
+    const label = String(item.label ?? "").trim().slice(0, 80) || labels.get(id);
+    if (!label) throw new Error("Enter a header for each custom Excel column.");
+    const column = { id, label, hidden: item.hidden === true };
+    if (isTextColumn) column.text = String(item.text ?? "").slice(0, 2000);
+    result.push(column);
+  }
+  result.push(...defaults.filter(({ id }) => !seen.has(id)));
+  if (result.length > MAX_EXCEL_COLUMNS) throw new Error(`A report supports up to ${MAX_EXCEL_COLUMNS} Excel columns.`);
+  if (result.every(({ hidden }) => hidden)) throw new Error("Include at least one Excel column.");
+  return result;
+}
+
+/** Build formatted headers and row matrices for report exports. */
+export function buildFormattedReportTable(sheet, layout = sheet?.excelColumns) {
+  const columns = sheet?.columns || [];
+  const source = new Map(columns.map((column) => [column.id, column]));
+  const visible = normalizeExcelColumns(layout, columns).filter(({ hidden }) => !hidden);
+  const header = visible.map(({ label }) => label);
+  const formatters = visible.map(({ id, text }) => {
+    if (id === EXCEL_ROW_COLUMN_ID) return (row) => row?.rowNumber ?? "";
+    if (text !== undefined) return () => text;
+    const column = source.get(id);
+    return (row) => formatReportCellValue(column, row?.values?.[id] ?? "", row);
+  });
+  const formatRow = (row) => formatters.map((format) => format(row));
   return {
     header,
     formatRow,
-    rows: [header, ...rows.map(formatRow)],
+    rows: [header, ...(sheet?.rows || []).map(formatRow)],
   };
 }
 

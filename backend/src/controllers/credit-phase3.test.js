@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose from "mongoose";
 import { registerHooks } from "node:module";
+import xlsx from "xlsx";
+import { defaultExcelColumns } from "../../../shared/campaignSpreadsheet.js";
 
 const queueStub = `export const campaignQueue={on(){},close:async()=>{}};export const scheduleCampaignJob=async()=>null;export const cancelCampaignJob=async()=>false;export const getCampaignJobStatus=async()=>null;`;
 const hooks = registerHooks({
@@ -34,10 +36,15 @@ const { default: CreditPurchase } = await import("../models/credit-purchase.mode
 const { default: NumberFilterRequest } = await import("../models/number-filter-request.model.js");
 await import("../models/template.model.js");
 const { postCreditMovement } = await import("../services/credit-posting.service.js");
+const { inspectCreditAccount } = await import("../services/credit-evidence.service.js");
+const { updatePlatformSettings } = await import("./platform-settings.controller.js");
+const { getRates, setBuyerButtonCampaignRate } = await import("./credit-rate.controller.js");
 const { retryCreditController, runCreditTransaction } = await import("../helpers/credit-operation.js");
 const {
   createCampaign,
   cancelScheduledCampaign,
+  downloadRecipientReport,
+  exportRecipientDraft,
   updateCampaignRecipientsManagement,
   saveCampaignReport,
   getCampaignById,
@@ -49,6 +56,11 @@ function mockResponse() {
     body: null,
     status(code) {
       this.statusCode = code;
+      return this;
+    },
+    setHeader() {},
+    send(data) {
+      this.body = data;
       return this;
     },
     json(data) {
@@ -543,6 +555,165 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.equal(saved.publishedSpreadsheet.summary.refunded, 10);
     assert.equal(saved.customRecipientTabs[0].deliveryStatus, "failed");
     assert.equal(saved.customRecipientTabs[1].deliveryStatus, "delivered");
+  });
+
+  await t.test("Excel layouts persist in drafts and apply to recipient worksheets after publication", async () => {
+    const params = { id: createdCampaignId };
+    const editor = mockResponse();
+    await getCampaignById({ user: superAdmin, params, query: { view: "editor" } }, editor);
+    const { recipientEntries: entries, spreadsheetRevision } = editor.body.data;
+    const defaults = defaultExcelColumns();
+    const excelColumns = [
+      { ...defaults.find(({ id }) => id === "status"), label: "Outcome" },
+      { id: "text:campaign", label: "Batch", text: "December", hidden: false },
+      ...defaults.filter(({ id }) => id !== "status").map((column) => ({ ...column, hidden: column.id !== "phoneNumber" })),
+    ];
+    function readSheet(response, name) {
+      assert.equal(response.statusCode, 200, JSON.stringify(response.statusCode === 200 ? null : response.body));
+      const book = xlsx.read(response.body, { type: "buffer" });
+      return xlsx.utils.sheet_to_json(book.Sheets[name], { header: 1 });
+    }
+    const exportResponse = mockResponse();
+    await exportRecipientDraft({ user: superAdmin, params, body: {
+      entries, excelColumns, cards: [{ key: entries[0].tabKey, label: "First category" }],
+    } }, exportResponse);
+    const header = ["Outcome", "Batch", "Recipient Number"];
+    const all = readSheet(exportResponse, "All recipients");
+    assert.deepEqual(all[0], header);
+    assert.deepEqual(all[1], ["Failed", "December", entries[0].phoneNumber]);
+    assert.deepEqual(readSheet(exportResponse, "First category").slice(0, 2), all.slice(0, 2));
+
+    const saved = mockResponse();
+    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries, excelColumns, spreadsheetRevision, saveMode: "draft" } }, saved);
+    assert.equal(saved.statusCode, 200, JSON.stringify(saved.body));
+    assert.equal(saved.body.data.publishedSpreadsheet.excelColumns, null);
+
+    const reloaded = mockResponse();
+    await getCampaignById({ user: superAdmin, params, query: { view: "editor" } }, reloaded);
+    assert.deepEqual(reloaded.body.data.excelColumns, excelColumns);
+
+    const beforePublication = mockResponse();
+    await downloadRecipientReport({ user, params }, beforePublication);
+    assert.deepEqual(readSheet(beforePublication, "Campaign Report")[0], defaults.map(({ label }) => label));
+
+    const published = mockResponse();
+    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries, spreadsheetRevision: saved.body.data.spreadsheetRevision, saveMode: "publish" } }, published);
+    assert.equal(published.statusCode, 200, JSON.stringify(published.body));
+    assert.equal(published.body.refundInfo, null);
+    const downloadResponse = mockResponse();
+    await downloadRecipientReport({ user, params }, downloadResponse);
+    const publishedRows = readSheet(downloadResponse, "Campaign Report");
+    assert.deepEqual(publishedRows[0], header);
+    assert.deepEqual(publishedRows[1].slice(0, 2), ["Failed", "December"]);
+    assert.match(publishedRows[1][2], /X/);
+  });
+
+  await t.test("button campaign debits round up and settlements use the same saved prices", async () => {
+    const buyer = { ...user, _id: new mongoose.Types.ObjectId(), username: "button_buyer", email: "button-buyer@test.local", createdBy: superAdminId, featureAccess: { campaignLink: true, campaignNumber: true } };
+    await userModel.collection.insertOne({ ...buyer, password: "Password123!" });
+    await walletModel.create({ userId: buyer._id, balance: 0 });
+    await runCreditTransaction((session) => postCreditMovement({
+      session, operationKey: `button-grant:${buyer._id}`, type: "ALLOCATE", category: "CAMPAIGN",
+      amount: 300, toUser: buyer._id, performedBy: superAdminId,
+    }), { walletIds: [buyer._id] });
+    async function setButtonRate(campaignButtonRatePaisa) {
+      const res = mockResponse();
+      await updatePlatformSettings({ user: superAdmin, body: { campaignButtonRatePaisa } }, res);
+      assert.equal(res.statusCode, 200, JSON.stringify(res.body));
+      assert.equal(res.body.settings.campaignButtonRatePaisa, campaignButtonRatePaisa);
+    }
+    await setButtonRate(80);
+    await CreditPurchaseRate.create({ sellerId: superAdminId, buyerId: buyer._id, category: "CAMPAIGN", version: 1, unitPriceInr: "0.60", createdBy: superAdminId });
+    const authorizedRates = mockResponse();
+    await getRates({ user: buyer, query: {} }, authorizedRates);
+    assert.equal(authorizedRates.body.campaignButtonRatePaisa, 80);
+    const unauthorizedRates = mockResponse();
+    await getRates({ user, query: {} }, unauthorizedRates);
+    assert.equal(Object.hasOwn(unauthorizedRates.body, "campaignButtonRatePaisa"), false);
+
+    const recipients = Array.from({ length: 100 }, (_, index) => String(919800100000 + index));
+    async function submit(changes) {
+      const res = mockResponse();
+      await createCampaign({ user: buyer, body: {
+        campaignTitle: "Button campaign", messageBody: "Campaign with buttons",
+        campaignLink: "https://example.com/", campaignNumber: "+919876543210", recipients, schedule: "now",
+        expectedCampaignCredits: "134", ...changes,
+      }, files: {} }, res);
+      return res;
+    }
+    const stale = await submit({ expectedCampaignCredits: "133" });
+    assert.equal(stale.statusCode, 409, JSON.stringify(stale.body));
+    assert.equal(await campaignModel.countDocuments({ userId: buyer._id }), 0);
+
+    const created = await submit();
+    assert.equal(created.statusCode, 201, JSON.stringify(created.statusCode === 201 ? null : created.body));
+    const { _id: id, creditsDeducted, campaignCreditCharge } = created.body.data;
+    assert.equal(creditsDeducted, 134);
+    assert.equal(created.body.creditDeduction.remainingBalance, 166);
+    assert.equal(campaignCreditCharge.submittedRowCount, 100);
+    assert.deepEqual(campaignCreditCharge.buttonPricing.toObject(), { regularRateInr: "0.60", buttonRatePaisa: 80 });
+
+    await setButtonRate(120);
+    await CreditPurchaseRate.create({ sellerId: superAdminId, buyerId: buyer._id, category: "CAMPAIGN", version: 2, unitPriceInr: "0.75", createdBy: superAdminId });
+    async function publish(refundCount, spreadsheetRevision) {
+      const entries = recipients.map((phoneNumber, index) => ({
+        rowNumber: index + 1, phoneNumber, status: index < refundCount ? "failed" : "delivered",
+        billingAction: index < refundCount ? "refund" : "keep",
+      }));
+      const res = mockResponse();
+      await updateCampaignRecipientsManagement({ user: superAdmin, params: { id }, body: { entries, spreadsheetRevision, saveMode: "publish" } }, res);
+      assert.equal(res.statusCode, 200, JSON.stringify(res.statusCode === 200 ? null : res.body));
+      return res.body;
+    }
+    const published = await publish(26, 0);
+    assert.equal(published.refundInfo.netRefundDelta, 35);
+    assert.equal(published.data.publishedSpreadsheet.summary.creditsRefunded, 35);
+    const corrected = await publish(10, published.data.spreadsheetRevision);
+    assert.equal(corrected.refundInfo.netRefundDelta, -21);
+    assert.equal(corrected.data.publishedSpreadsheet.summary.creditsRefunded, 14);
+    const unchanged = await publish(10, corrected.data.spreadsheetRevision);
+    assert.equal(unchanged.refundInfo, null);
+
+    const cancelable = await submit({ campaignLink: "", recipients: recipients.slice(0, 1), expectedCampaignCredits: "2" });
+    assert.equal(cancelable.statusCode, 201, JSON.stringify(cancelable.statusCode === 201 ? null : cancelable.body));
+    const canceled = mockResponse();
+    await cancelScheduledCampaign({ user: buyer, params: { id: cancelable.body.data._id } }, canceled);
+    assert.equal(canceled.statusCode, 200, JSON.stringify(canceled.body));
+    assert.equal(canceled.body.refundInfo.amount, 2);
+
+    const setBuyerRate = async (ratePaisa, actor = superAdmin) => {
+      const res = mockResponse();
+      await setBuyerButtonCampaignRate({ user: actor, params: { buyerId: String(buyer._id) }, body: { ratePaisa } }, res);
+      return res;
+    };
+    assert.equal((await setBuyerRate(110, { _id: new mongoose.Types.ObjectId(), role: "Reseller" })).statusCode, 403);
+    assert.equal((await setBuyerRate(75)).statusCode, 400);
+    const savedOverride = await setBuyerRate(110);
+    assert.equal(savedOverride.statusCode, 200, JSON.stringify(savedOverride.body));
+    const buyerRates = mockResponse();
+    await getRates({ user: superAdmin, query: { buyerId: String(buyer._id) } }, buyerRates);
+    assert.deepEqual(buyerRates.body.buttonCampaignRate, { overridePaisa: 110, defaultPaisa: 120 });
+    const effectiveRates = mockResponse();
+    await getRates({ user: buyer, query: {} }, effectiveRates);
+    assert.equal(effectiveRates.body.campaignButtonRatePaisa, 110);
+
+    const priced = await submit({ recipients: recipients.slice(0, 31), expectedCampaignCredits: "46" });
+    assert.equal(priced.statusCode, 201, JSON.stringify(priced.statusCode === 201 ? null : priced.body));
+    assert.equal(priced.body.data.creditsDeducted, 46);
+    assert.equal(priced.body.data.campaignCreditCharge.buttonPricing.buttonRatePaisa, 110);
+    assert.equal((await setBuyerRate(null)).statusCode, 200);
+    const restoredRates = mockResponse();
+    await getRates({ user: buyer, query: {} }, restoredRates);
+    assert.equal(restoredRates.body.campaignButtonRatePaisa, 120);
+    const pricedCancellation = mockResponse();
+    await cancelScheduledCampaign({ user: buyer, params: { id: priced.body.data._id } }, pricedCancellation);
+    assert.equal(pricedCancellation.statusCode, 200, JSON.stringify(pricedCancellation.body));
+    assert.equal(pricedCancellation.body.refundInfo.amount, 46);
+
+    const wallet = await walletModel.findOne({ userId: buyer._id });
+    assert.equal(wallet.creditBalances.CAMPAIGN.available, 180);
+    const evidence = await runCreditTransaction((session) => inspectCreditAccount(buyer._id, session), { walletIds: [buyer._id] });
+    assert.equal(evidence.summary.concerns.includes("Campaign settlements do not match their original debits and recorded refunds."), false);
   });
 
   hooks.deregister();

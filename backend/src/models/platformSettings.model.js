@@ -12,6 +12,7 @@ const schema = new mongoose.Schema({
         min: 1,
         max: 1000,
     },
+    campaignButtonRatePaisa: { type: Number, default: null, min: 1, validate: Number.isSafeInteger },
     defaultRatePerMsg: {
         type: Number,
         default: 1,

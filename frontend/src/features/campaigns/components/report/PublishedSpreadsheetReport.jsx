@@ -82,6 +82,7 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
   const summary = sheet.summary || {};
+  const creditPlan = embedded ? summary.creditPlan : undefined;
   const creditsCharged = summary.creditsCharged || 0;
   const creditsRefunded = summary.creditsRefunded || 0;
   const filtered = Boolean(search || category || deliveryStatus);
@@ -124,9 +125,9 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
         <OverviewMetricCards label="Report metrics" columns={5} items={[
           { label: "Recipients", value: overview.total, caption: "Numbers in this report", icon: Users, accent: true },
           { label: "Delivered", value: overview.delivered, caption: overview.rate + "% delivery rate", icon: CheckCircle2 },
-          { label: "Credits charged", value: creditsCharged, caption: "Charged at submission", icon: Wallet },
-          { label: "Credits refunded", value: creditsRefunded, caption: "Returned to wallet", icon: RotateCcw },
-          { label: "Net credits used", value: Math.max(0, creditsCharged - creditsRefunded), caption: "Net Campaign Credits", icon: Coins, tone: "purple" },
+          { label: creditPlan ? "Credits marked charged" : "Credits charged", value: creditPlan?.chargedAmount ?? creditsCharged, caption: creditPlan ? `${number(overview.total - creditPlan.refundCount)} recipients` : "Charged at submission", icon: Wallet },
+          { label: creditPlan ? "Credits marked for refund" : "Credits refunded", value: creditPlan?.refundAmount ?? creditsRefunded, caption: creditPlan ? `${number(creditPlan.refundCount)} recipients` : "Returned to wallet", icon: RotateCcw },
+          { label: creditPlan ? "Net wallet credits used" : "Net credits used", value: Math.max(0, creditsCharged - creditsRefunded), caption: creditPlan ? (creditsCharged ? "After publishing" : "No credits charged at submission") : "Net Campaign Credits", icon: Coins, tone: "purple" },
         ]} />
         <div className="space-y-2.5 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground"><span className="font-medium text-foreground">Delivery results</span><div className="flex flex-wrap gap-x-4 gap-y-1">{[["Delivered", overview.delivered, "bg-emerald-500"], ["Failed", overview.failed, "bg-rose-400"], ["Other", overview.remaining, "bg-slate-300 dark:bg-slate-600"]].map(([label, value, color]) => <span key={label} className="inline-flex items-center gap-1.5"><span className={"size-1.5 rounded-full " + color} />{label}<strong className="font-medium text-foreground tabular-nums">{number(value)}</strong></span>)}</div></div>

@@ -3,6 +3,8 @@ import CreditPurchaseRate from "../models/credit-purchase-rate.model.js";
 import userModel from "../models/user.model.js";
 import { CREDIT_CATEGORIES } from "../helpers/credit-categories.js";
 import { isPurchaseRate } from "../helpers/credit-purchase-price.js";
+import { campaignCreditsForRows, hasCampaignButtonAccess, isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
+import { getCampaignButtonRatePaisa } from "../services/platform-settings.service.js";
 
 /**
  * Helper to determine the seller for a given buyer.
@@ -33,7 +35,7 @@ export async function resolveSellerForBuyer(buyer, session = null) {
  * Helper to look up active purchase rate for a buyer from a seller for a given category.
  * Checks specific buyer rate first, then falls back to seller's default rate (buyerId: null).
  */
-export async function getActivePurchaseRate(sellerId, buyerId, category) {
+export async function getActivePurchaseRate(sellerId, buyerId, category, session = null) {
     if (!sellerId || !category) return null;
 
     if (buyerId) {
@@ -41,7 +43,7 @@ export async function getActivePurchaseRate(sellerId, buyerId, category) {
             sellerId,
             buyerId,
             category,
-        }).sort({ version: -1 });
+        }).sort({ version: -1 }).session(session);
 
         if (specificRate) return specificRate;
     }
@@ -50,7 +52,17 @@ export async function getActivePurchaseRate(sellerId, buyerId, category) {
         sellerId,
         buyerId: null,
         category,
-    }).sort({ version: -1 });
+    }).sort({ version: -1 }).session(session);
+}
+
+function getButtonRateOverride(buyer, sellerId) {
+    const pricing = buyer?.buttonCampaignPricing;
+    return sellerId && pricing && String(pricing.sellerId) === String(sellerId) ? pricing.ratePaisa : null;
+}
+
+export async function getEffectiveButtonCampaignRatePaisa(buyerId, sellerId, session = null) {
+    const buyer = await userModel.findById(buyerId).select("buttonCampaignPricing").session(session).lean();
+    return getButtonRateOverride(buyer, sellerId) ?? getCampaignButtonRatePaisa(session);
 }
 
 /**
@@ -65,7 +77,7 @@ export async function getRates(req, res) {
 
         if (buyerId && buyerId !== "default" && ["Super Admin", "Reseller"].includes(currentUser.role)) {
             if (!mongoose.isValidObjectId(buyerId)) return res.status(400).json({ success: false, message: "Invalid buyer account ID." });
-            const buyer = await userModel.findById(buyerId);
+            const buyer = await userModel.findById(buyerId).select("+buttonCampaignPricing");
             if (!buyer) return res.status(404).json({ success: false, message: "Buyer account not found." });
             const seller = await resolveSellerForBuyer(buyer);
             const isSeller = Boolean(seller && String(seller._id) === String(currentUser._id));
@@ -84,6 +96,10 @@ export async function getRates(req, res) {
                 purchaseRates,
                 canEdit: isSeller,
                 seller: seller ? { id: seller._id, username: seller.username, role: seller.role } : null,
+                ...(["User", "Reseller"].includes(buyer.role) && { buttonCampaignRate: {
+                    overridePaisa: getButtonRateOverride(buyer, seller?._id),
+                    defaultPaisa: await getCampaignButtonRatePaisa(),
+                } }),
             });
         }
 
@@ -129,6 +145,7 @@ export async function getRates(req, res) {
                 success: true,
                 rates: mySetRates,
                 purchaseRates: myPurchaseRates,
+                ...(hasCampaignButtonAccess(currentUser) && { campaignButtonRatePaisa: await getEffectiveButtonCampaignRatePaisa(currentUser._id, mySeller?._id) }),
             });
         }
 
@@ -155,10 +172,56 @@ export async function getRates(req, res) {
             success: true,
             purchaseRates: rates,
             hasSeller: Boolean(seller),
+            ...(hasCampaignButtonAccess(currentUser) && { campaignButtonRatePaisa: await getEffectiveButtonCampaignRatePaisa(currentUser._id, seller?._id) }),
         });
     } catch (error) {
         console.error("GetRates error:", error);
         return res.status(500).json({ success: false, message: error.message || "Failed to fetch rates" });
+    }
+}
+
+export async function setBuyerButtonCampaignRate(req, res) {
+    try {
+        const { buyerId } = req.params;
+        const { ratePaisa } = req.body;
+        if (!mongoose.isValidObjectId(buyerId)) {
+            return res.status(400).json({ success: false, message: "Invalid buyer account ID." });
+        }
+        if (ratePaisa !== null && !isButtonRatePaisa(ratePaisa)) {
+            return res.status(400).json({ success: false, message: "Enter a positive whole-paise button campaign rate." });
+        }
+        const buyer = await userModel.findById(buyerId).select("role resellerId createdBy").lean();
+        if (!buyer) return res.status(404).json({ success: false, message: "Buyer account not found." });
+        const seller = await resolveSellerForBuyer(buyer);
+        if (!seller || String(seller._id) !== String(req.user._id)) {
+            return res.status(403).json({ success: false, message: "Only this buyer's seller can configure their button campaign rate." });
+        }
+
+        if (ratePaisa !== null) {
+            const regularRate = await getActivePurchaseRate(seller._id, buyer._id, "CAMPAIGN");
+            if (regularRate) {
+                try {
+                    campaignCreditsForRows(0, { regularRateInr: regularRate.unitPriceInr.toString(), buttonRatePaisa: ratePaisa });
+                } catch (error) {
+                    return res.status(400).json({ success: false, message: error.message });
+                }
+            }
+        }
+
+        const saved = await userModel.updateOne(
+            { _id: buyer._id, role: buyer.role, resellerId: buyer.resellerId ?? null, createdBy: buyer.createdBy ?? null },
+            ratePaisa === null
+                ? { $unset: { buttonCampaignPricing: 1 } }
+                : { $set: { buttonCampaignPricing: { sellerId: seller._id, ratePaisa } } },
+            { runValidators: true },
+        );
+        if (!saved.matchedCount) {
+            return res.status(409).json({ success: false, message: "This buyer's account changed. Refresh their rates and try again." });
+        }
+        return res.json({ success: true });
+    } catch (error) {
+        console.error("SetBuyerButtonCampaignRate error:", error);
+        return res.status(500).json({ success: false, message: "Could not save the button campaign rate." });
     }
 }
 

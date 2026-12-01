@@ -55,7 +55,7 @@ export default function RateSettingsCard({ showPurchaseRates = false }) {
             <span className="credit-settings-icon"><IndianRupee aria-hidden="true" /></span>
             <div>
               <h2 id="selling-rates-title">Selling rates</h2>
-              <p>Default prices you charge buyers without a custom rate.</p>
+              <p>{showPurchaseRates ? "Default prices you charge buyers without a custom rate." : "Set default selling prices and the platform rate for campaigns with buttons."}</p>
             </div>
           </header>
           <div className="credit-settings-rates">
