@@ -54,19 +54,8 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
       statuses.set(status, (statuses.get(status) || 0) + 1);
     }
     const total = sheet.rows.length;
-    const count = (status) => statuses.get(status) || 0;
-    const delivered = count("delivered") + count("read");
-    const failed = count("failed");
-    const sent = count("sent");
-    const congestion = count("congestion");
-    const deliveryResults = [
-      ["Delivered", delivered, "bg-emerald-500"],
-      ["Failed", failed, "bg-rose-400"],
-      ...(sent ? [["Sent", sent, "bg-sky-500"]] : []),
-      ...(congestion ? [["Congestion", congestion, "bg-amber-400"]] : []),
-      ["Other", total - delivered - failed - sent - congestion, "bg-slate-300 dark:bg-slate-600"],
-    ];
-    return { reasons: [...reasons], statuses: [...statuses], delivered, deliveryResults, total, rate: total ? Math.round(delivered / total * 100) : 0 };
+    const delivered = (statuses.get("delivered") ?? 0) + (statuses.get("read") ?? 0);
+    return { reasons: [...reasons], statuses: [...statuses], delivered, total, rate: total ? Math.round(delivered / total * 100) : 0 };
   }, [sheet.rows]);
   const rows = useMemo(() => {
     const query = deferredSearch.trim().toLowerCase();
@@ -137,7 +126,7 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
         </div>
       </header>}
 
-      <section aria-label="Report summary" className="space-y-3">
+      <section aria-label="Report summary">
         <OverviewMetricCards label="Report metrics" columns={5} items={[
           { label: "Recipients", value: overview.total, caption: "Numbers in this report", icon: Users, accent: true },
           { label: "Delivered", value: overview.delivered, caption: overview.rate + "% delivery rate", icon: CheckCircle2 },
@@ -145,17 +134,6 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
           { label: creditPlan ? "Credits marked for refund" : "Credits refunded", value: creditPlan?.refundAmount ?? creditsRefunded, caption: creditPlan ? `${number(creditPlan.refundCount)} recipients` : "Returned to wallet", icon: RotateCcw },
           { label: creditPlan ? "Net wallet credits used" : "Net credits used", value: Math.max(0, creditsCharged - creditsRefunded), caption: creditPlan ? (creditsCharged ? "After publishing" : "No credits charged at submission") : "Net Campaign Credits", icon: Coins, tone: "purple" },
         ]} />
-        <div className="space-y-2.5 rounded-xl border border-border bg-card px-4 py-3 sm:px-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
-            <span className="font-medium text-foreground">Delivery results</span>
-            <div className="flex flex-wrap gap-x-4 gap-y-1">
-              {overview.deliveryResults.map(([label, value, color]) => <span key={label} className="inline-flex items-center gap-1.5"><span className={`size-1.5 rounded-full ${color}`} />{label}<strong className="font-medium text-foreground tabular-nums">{number(value)}</strong></span>)}
-            </div>
-          </div>
-          <div className="flex h-1.5 overflow-hidden rounded-full bg-muted" role="img" aria-label={overview.deliveryResults.map(([label, value]) => `${number(value)} ${label.toLowerCase()}`).join(", ")}>
-            {overview.deliveryResults.map(([label, value, color]) => <span key={label} className={color} style={{ width: `${overview.total ? value / overview.total * 100 : 0}%` }} />)}
-          </div>
-        </div>
       </section>
 
       {sheet.notes && <section className="rounded-xl border border-border bg-card px-4 py-3 sm:px-5"><h2 className="text-xs font-medium text-foreground">Report note</h2><p className="mt-1.5 whitespace-pre-wrap text-xs leading-6 text-muted-foreground">{sheet.notes}</p></section>}

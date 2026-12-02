@@ -409,16 +409,6 @@ export function CampaignReportSkeleton({ className = "" }) {
         </div>
       </div>
       <MetricCardsSkeleton count={4} />
-      <div className="rounded-xl border border-border/70 bg-card px-5 py-4 space-y-2.5 shadow-xs">
-        <div className="flex items-center justify-between gap-2">
-          <Skeleton className="h-3.5 w-28" />
-          <div className="flex gap-4">
-            <Skeleton className="h-3.5 w-20" />
-            <Skeleton className="h-3.5 w-16" />
-          </div>
-        </div>
-        <Skeleton className="h-2 w-full rounded-full" />
-      </div>
       <TableSkeleton rows={6} />
     </div>
   );
