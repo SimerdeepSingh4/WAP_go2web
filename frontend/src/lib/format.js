@@ -6,7 +6,7 @@ export function formatCreditRatePaisa(unitPriceInr) {
   return paisa != null && Number.isFinite(Number(paisa)) ? paisaNumber.format(paisa) : null;
 }
 
-export const buttonCampaignRateLabel = (paisa) => paisa == null ? "Button campaign rate not set" : `With a button · ${number(paisa)} paise per recipient`;
+export const buttonCampaignRateLabel = (paisa) => paisa == null ? "Button campaign rate not set" : `With a button · ${number(paisa)} paise per credit`;
 
 export const dateTime = (value) => value && !Number.isNaN(new Date(value).getTime())
   ? new Intl.DateTimeFormat("en-IN", { timeZone: "Asia/Kolkata", day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(new Date(value))

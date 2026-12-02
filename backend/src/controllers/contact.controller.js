@@ -89,7 +89,7 @@ export const createContact = async (req, res) => {
         }
 
         return res.status(201).json({
-            message: `Successfully added ${createdContacts.length} contact(s)`,
+            message: `Successfully added ${createdContacts.length} whitelist number(s)`,
             success: true,
             data: createdContacts,
             count: createdContacts.length,
@@ -97,7 +97,7 @@ export const createContact = async (req, res) => {
     } catch (error) {
         console.error("CreateContact error:", error);
         return res.status(500).json({
-            message: error.message || "Failed to create contact",
+            message: error.message || "Failed to create whitelist number",
             success: false,
         });
     }
@@ -272,7 +272,7 @@ export const importContactsFromFile = async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            message: `Successfully imported ${insertedCount} contacts from "${req.file.originalname}".`,
+            message: `Successfully imported ${insertedCount} whitelist numbers from "${req.file.originalname}".`,
             summary: {
                 totalRowsInSheet: rows.length,
                 importedCount: insertedCount,
@@ -291,7 +291,7 @@ export const importContactsFromFile = async (req, res) => {
     } catch (error) {
         console.error("ImportContacts error:", error);
         return res.status(500).json({
-            message: error.message || "Failed to process contacts file",
+            message: error.message || "Failed to process whitelist numbers file",
             success: false,
         });
     }
@@ -356,7 +356,7 @@ export const exportContactsToCSV = async (req, res) => {
         const worksheet = xlsx.utils.json_to_sheet(exportData);
         const csvContent = xlsx.utils.sheet_to_csv(worksheet);
 
-        const filename = `contacts_export_${new Date().toISOString().slice(0, 10)}.csv`;
+        const filename = `whitelist_numbers_export_${new Date().toISOString().slice(0, 10)}.csv`;
 
         res.setHeader("Content-Type", "text/csv; charset=utf-8");
         res.setHeader("Content-Disposition", `attachment; filename="${filename}"`);
@@ -365,7 +365,7 @@ export const exportContactsToCSV = async (req, res) => {
     } catch (error) {
         console.error("ExportContacts error:", error);
         return res.status(500).json({
-            message: error.message || "Failed to export contacts",
+            message: error.message || "Failed to export whitelist numbers",
             success: false,
         });
     }
@@ -412,7 +412,7 @@ export const getContacts = async (req, res) => {
     } catch (error) {
         console.error("GetContacts error:", error);
         return res.status(500).json({
-            message: "Failed to fetch contacts",
+            message: "Failed to fetch whitelist numbers",
             success: false,
         });
     }
@@ -429,7 +429,7 @@ export const deleteContact = async (req, res) => {
 
         if (!contact) {
             return res.status(404).json({
-                message: "Contact not found",
+                message: "Whitelist number not found",
                 success: false,
             });
         }
@@ -439,7 +439,7 @@ export const deleteContact = async (req, res) => {
 
         if (!isOwner && !isSuperAdmin) {
             return res.status(403).json({
-                message: "Forbidden: You cannot delete this contact",
+                message: "Forbidden: You cannot delete this whitelist number",
                 success: false,
             });
         }
@@ -454,12 +454,12 @@ export const deleteContact = async (req, res) => {
 
         return res.status(200).json({
             success: true,
-            message: "Contact deleted successfully",
+            message: "Whitelist number deleted successfully",
         });
     } catch (error) {
         console.error("DeleteContact error:", error);
         return res.status(500).json({
-            message: "Failed to delete contact",
+            message: "Failed to delete whitelist number",
             success: false,
         });
     }

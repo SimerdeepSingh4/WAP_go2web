@@ -19,7 +19,7 @@ function accountsPage(reseller) {
 
 export const adminPageTours = {
   overview: page("overview", "Admin dashboard", "Get familiar with the tools for managing campaigns, accounts, and credits.", [
-    step('.portal-sidebar', "Your workspace navigation", "Move between Dashboard, campaigns, resellers, users, credits, transactions, notifications, and settings.", "right"),
+    step('.portal-sidebar', "Your workspace navigation", "Move between Dashboard, campaigns, resellers, users, credits, transactions, whitelist numbers, notifications, and settings.", "right"),
     step('.overview-metrics', "Platform totals", "See campaign totals, active resellers, user accounts, and credits in circulation. Select a card to open its management page."),
     step('.portal-page-actions', "Allocate credits", "Allocate credits opens the credit form to fund an account."),
     step('.dashboard-two-column > :first-child', "Campaigns awaiting attention", "Review pending submissions and their owners. Open a campaign to inspect it, or select View all for the complete queue."),

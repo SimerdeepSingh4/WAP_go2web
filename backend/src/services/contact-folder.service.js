@@ -31,7 +31,7 @@ export async function saveCampaignContactFolder(adminId, sourceUserId, username,
             }
         }
     }
-    if (!folder) throw Object.assign(new Error("Unable to create this user's contact folder. Please try again."), { statusCode: 409 });
+    if (!folder) throw Object.assign(new Error("Unable to create this user's whitelist folder. Please try again."), { statusCode: 409 });
     const result = await saveContactFolder(adminId, { phoneNumbers: numbers, groupId: String(folder._id) });
     return { ...result, folder: { ...result.folder, name, sourceUserId: String(sourceUserId) } };
 }
@@ -43,7 +43,7 @@ export async function saveContactFolder(adminId, body = {}) {
         if (!mongoose.isObjectIdOrHexString(body.groupId)) throw Object.assign(new Error("Invalid folder ID."), { statusCode: 400 });
         // Admin monitoring contacts must never land in a user's visible folder.
         folder = await groupModel.findOne({ _id: body.groupId, userId: adminId, isDeleted: false });
-        if (!folder) throw Object.assign(new Error("Choose one of your contact folders."), { statusCode: 404 });
+        if (!folder) throw Object.assign(new Error("Choose one of your whitelist folders."), { statusCode: 404 });
     } else {
         const name = typeof body.newFolderName === "string" ? body.newFolderName.trim() : "";
         if (!name || name.length > 100) throw Object.assign(new Error("Enter a folder name of up to 100 characters."), { statusCode: 400 });

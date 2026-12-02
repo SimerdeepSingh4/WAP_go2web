@@ -8,9 +8,9 @@ export const userPageTours = {
   overview: page("overview", "Your dashboard", "This is your home page. See your credits and recent campaigns here.", [
     step('.portal-sidebar', "Move between pages", "Use this menu to open your campaigns, credits, notifications, or settings.", "right"),
     step('.overview-metrics', "Your credits", "See how many credits you have and the cost per recipient."),
-    step('.portal-page-actions', "Start a campaign", "Choose Create campaign to send a new message."),
+    step('.portal-page-actions a[href="/user/campaigns/create"]', "Start a campaign", "Choose Create campaign to send a new message."),
+    step(target("recharge-credits"), "Recharge your credits", "Choose Recharge Credits to add campaign or number filtering credits."),
     step('.dashboard-section', "Your recent campaigns", "See your latest campaigns and their status. Select a campaign to learn more, or View all to see the full list."),
-    step('.dashboard-note', "Need more credits?", "Choose Request credits to ask your account manager for more credits."),
     step('#tour-topbar-search', "Find something quickly", "Use this search to find a campaign without looking through the full list."),
     step('#tour-notification-bell', "Your latest updates", "Open the bell to see updates about your campaigns, credits, and account.", "left"),
   ]),

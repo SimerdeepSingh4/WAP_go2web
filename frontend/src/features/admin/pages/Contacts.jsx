@@ -41,7 +41,7 @@ export default function Contacts() {
 
   const contactFilters = { owned: "true", ...(activeFolderId ? { groupId: activeFolderId } : { saved: "true" }) };
   const contactsQuery = useAdminQuery("contacts", contactFilters, !showingFolders);
-  const deleteMutation = useAdminMutation("deleteContact", "Contact removed", () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ["contact-folders"] }); });
+  const deleteMutation = useAdminMutation("deleteContact", "Whitelist number removed", () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ["contact-folders"] }); });
   const deleteFolderMutation = useAdminMutation("deleteFolder", "Folder deleted", () => {
     if (activeFolderId === deletingFolder?._id) setParams({});
     setDeletingFolder(null);
@@ -97,7 +97,7 @@ export default function Contacts() {
       queryClient.invalidateQueries({ queryKey: ["contact-folders"] });
       toast.add({
         title: "Import completed",
-        description: `Successfully imported ${response.data.summary?.importedCount || 0} contacts.`,
+        description: `Successfully imported ${response.data.summary?.importedCount || 0} whitelist numbers.`,
         type: "success",
       });
     } catch (err) {
@@ -118,12 +118,12 @@ export default function Contacts() {
       const url = window.URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.setAttribute("download", `contacts-export-${new Date().toISOString().slice(0, 10)}.csv`);
+      link.setAttribute("download", `whitelist-numbers-export-${new Date().toISOString().slice(0, 10)}.csv`);
       document.body.appendChild(link);
       link.click();
       link.remove();
       window.URL.revokeObjectURL(url);
-      toast.add({ title: "Contacts exported to CSV", type: "success" });
+      toast.add({ title: "Whitelist numbers exported to CSV", type: "success" });
     } catch (err) {
       toast.add({ title: "Export failed", description: err.message, type: "error" });
     }
@@ -223,7 +223,7 @@ export default function Contacts() {
           className="size-7 text-muted-foreground/70 hover:text-destructive hover:bg-destructive/10 rounded-md transition-colors"
           onClick={() => { deleteMutation.reset(); setDeleting(c); }}
           aria-label={`Delete ${c.name || c.phoneNumber}`}
-          title="Remove contact"
+          title="Remove whitelist number"
         >
           <Trash2 className="size-3.5" />
         </Button>
@@ -241,7 +241,7 @@ export default function Contacts() {
             className="inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors -ml-1 group"
           >
             <ArrowLeft className="size-3.5 transition-transform group-hover:-translate-x-0.5" />
-            <span>Contact folders</span>
+            <span>Whitelist folders</span>
           </button>
           <span className="text-muted-foreground/30 text-xs">/</span>
           <span className="text-xs text-foreground font-semibold truncate max-w-[240px]">
@@ -255,12 +255,12 @@ export default function Contacts() {
         <div className="min-w-0">
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground">
-              {showingFolders ? "Contacts" : activeFolderId ? folderTitle || "Contact folder" : "All numbers"}
+              {showingFolders ? "Whitelist Numbers" : activeFolderId ? folderTitle || "Whitelist folder" : "All numbers"}
             </h1>
             {!showingFolders && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 <Users className="size-3" />
-                {rows.length} {rows.length === 1 ? "contact" : "contacts"}
+                {rows.length} {rows.length === 1 ? "whitelist number" : "whitelist numbers"}
               </span>
             )}
             {activeFolder?.sourceUserId?.role && (
@@ -274,7 +274,7 @@ export default function Contacts() {
               ? "Numbers saved by you, organized by campaign owner."
               : activeFolder?.sourceUserId
               ? `Saved numbers from ${folderTitle}'s campaigns.`
-              : "Saved contact numbers."}
+              : "Saved whitelist numbers."}
           </p>
         </div>
 
@@ -298,7 +298,7 @@ export default function Contacts() {
             className="h-8.5 gap-1.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white shadow-xs"
           >
             <UploadCloud className="size-3.5" />
-            Import contacts
+            Import whitelist numbers
           </Button>
           <Button
             variant="outline"
@@ -363,9 +363,9 @@ export default function Contacts() {
       {folderEditor && <ContactFolderEditor key={`${folderEditor}:${activeFolderId}`} folderOnly={folderEditor === "folder"} manualInput={folderEditor === "contacts"} initialFolderId={activeFolderId} onClose={() => setFolderEditor(null)} onSaved={(folder) => openFolder(folder._id)} />}
 
       {showingFolders ? <QueryState query={foldersQuery} empty={!visibleFolders.length} emptyTitle={search ? "No matching folders" : "No saved folders yet"} emptyDescription={search ? "Try a user's name or a phone number." : "Save numbers from a campaign to create a folder named after that user."}>
-        <section aria-label="Saved contact folders" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4 py-4">
+        <section aria-label="Saved whitelist folders" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4 py-4">
           {visibleFolders.map((folder) => <ContactFolderCard key={folder._id} title={folder.sourceUserId?.username || folder.name}
-            subtitle={folder.sourceUserId?.email || (folder.sourceUserId ? "Saved campaign numbers" : "Admin contact list")}
+            subtitle={folder.sourceUserId?.email || (folder.sourceUserId ? "Saved campaign numbers" : "Admin whitelist numbers")}
             resellerName={folder.sourceUserId?.role === "Reseller" ? folder.sourceUserId.username : folder.sourceUserId?.resellerId?.username}
             hasSourceUser={Boolean(folder.sourceUserId)}
             count={folder.totalContacts || 0} previewNumbers={folder.previewNumbers || []} onOpen={() => openFolder(folder._id)}
@@ -375,24 +375,24 @@ export default function Contacts() {
       </QueryState> : <QueryState
         query={contactsQuery}
         empty={!contacts.length}
-        emptyTitle="No contacts found"
+        emptyTitle="No whitelist numbers found"
         emptyDescription="Add numbers manually, import a file, or save tracked numbers from a campaign."
       >
         <DataTable
           key={activeFolderId || "all"}
-          caption="Recipient Contacts Table"
+          caption="Whitelist Numbers Table"
           rows={rows}
           columns={activeFolderId ? columns.filter((column) => column.key !== "group") : columns}
-          emptyTitle="No matching contacts"
+          emptyTitle="No matching whitelist numbers"
           compact={true}
         />
       </QueryState>}
 
       <Dialog open={Boolean(deleting)} onOpenChange={(open) => { if (!open && !deleteMutation.isPending) setDeleting(null); }}>
         <DialogContent className="sm:max-w-md">
-          <DialogHeader><DialogTitle>Remove contact?</DialogTitle><DialogDescription>Remove {deleting?.phoneNumber} from Contacts. Campaign recipients and the tracked list will remain unchanged.</DialogDescription></DialogHeader>
+          <DialogHeader><DialogTitle>Remove whitelist number?</DialogTitle><DialogDescription>Remove {deleting?.phoneNumber} from Whitelist Numbers. Campaign recipients and the tracked list will remain unchanged.</DialogDescription></DialogHeader>
           {deleteMutation.isError && <p role="alert" className="text-sm text-destructive">{deleteMutation.error.message}</p>}
-          <DialogFooter><Button variant="outline" disabled={deleteMutation.isPending} onClick={() => setDeleting(null)}>Cancel</Button><Button variant="destructive" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(deleting._id)}>{deleteMutation.isPending ? "Removing…" : "Remove contact"}</Button></DialogFooter>
+          <DialogFooter><Button variant="outline" disabled={deleteMutation.isPending} onClick={() => setDeleting(null)}>Cancel</Button><Button variant="destructive" disabled={deleteMutation.isPending} onClick={() => deleteMutation.mutate(deleting._id)}>{deleteMutation.isPending ? "Removing…" : "Remove whitelist number"}</Button></DialogFooter>
         </DialogContent>
       </Dialog>
 
@@ -408,7 +408,7 @@ export default function Contacts() {
       <Dialog open={isImportOpen} onOpenChange={setIsImportOpen}>
         <DialogContent className="sm:max-w-lg">
           <DialogHeader>
-            <DialogTitle>Import Audience Contacts</DialogTitle>
+            <DialogTitle>Import Whitelist Numbers</DialogTitle>
             <DialogDescription>
               Upload a <strong>.csv</strong> or <strong>.xlsx</strong> file. Columns like Name, Phone, Email, Company, and Tags are automatically detected.
             </DialogDescription>
@@ -457,7 +457,7 @@ export default function Contacts() {
                 <p className="font-semibold text-sm flex items-center gap-1.5 text-emerald-800">
                   <CheckCircle2 className="size-4" /> Import Complete
                 </p>
-                <p><strong>{importResult.summary?.importedCount}</strong> new contacts added.</p>
+                <p><strong>{importResult.summary?.importedCount}</strong> new whitelist numbers added.</p>
                 {importResult.summary?.duplicateCount > 0 && (
                   <p><strong>{importResult.summary.duplicateCount}</strong> duplicate numbers skipped.</p>
                 )}
@@ -481,7 +481,7 @@ export default function Contacts() {
                     Processing...
                   </>
                 ) : (
-                  "Import contacts"
+                  "Import whitelist numbers"
                 )}
               </Button>
             </DialogFooter>

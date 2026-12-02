@@ -31,7 +31,7 @@ export default function ContactFolderEditor({ onClose, onSaved, phoneNumbers = [
           ...(folderId === "new" ? { newFolderName: name.trim() } : { groupId: folderId }),
         });
       const data = response.data.data;
-      toast.add({ title: folderOnly ? "Folder created" : `${data.addedCount} contacts saved`, description: !folderOnly && data.skippedCount ? `${data.skippedCount} already in this folder.` : undefined, type: "success" });
+      toast.add({ title: folderOnly ? "Folder created" : `${data.addedCount} ${data.addedCount === 1 ? "whitelist number" : "whitelist numbers"} saved`, description: !folderOnly && data.skippedCount ? `${data.skippedCount} already in this folder.` : undefined, type: "success" });
       await Promise.all([
         client.invalidateQueries({ queryKey: ["contact-folders"] }),
         client.invalidateQueries({ queryKey: ["admin"] }),
@@ -42,7 +42,7 @@ export default function ContactFolderEditor({ onClose, onSaved, phoneNumbers = [
     finally { setSaving(false); }
   };
 
-  return <form aria-label={folderOnly ? "Create contact folder" : "Save numbers to Contacts"} onSubmit={save}
+  return <form aria-label={folderOnly ? "Create whitelist folder" : "Save numbers to Whitelist Numbers"} onSubmit={save}
     onKeyDown={(event) => { if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); if (!saving) onClose(); } }}
     className={`py-3 ${folderOnly ? "flex flex-wrap items-center gap-3" : "max-w-md space-y-3"}`}>
     {!folderOnly && <div className="flex items-center gap-3">

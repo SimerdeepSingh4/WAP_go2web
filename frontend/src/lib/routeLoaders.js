@@ -82,7 +82,7 @@ export function preloadRoute(pathname) {
     runLoader("AdminLayout");
     if (pathname === "/admin" || pathname === "/admin/") runLoader("AdminOverview");
     else if (pathname.startsWith("/admin/campaigns")) runLoader("AdminCampaigns");
-    else if (pathname.startsWith("/admin/contacts")) runLoader("AdminContacts");
+    else if (pathname.startsWith("/admin/whitelist-numbers") || pathname.startsWith("/admin/contacts")) runLoader("AdminContacts");
     else if (pathname.startsWith("/admin/audit")) runLoader("AdminAuditLog");
     else if (pathname.startsWith("/admin/reconciliation")) runLoader("CreditReconciliation");
     else if (pathname.startsWith("/admin/resellers") || pathname.startsWith("/admin/users")) runLoader("AdminAccounts");

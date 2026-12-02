@@ -15,7 +15,7 @@ export default function ContactFolderCard({ title, subtitle, resellerName = "", 
   return (
     <motion.div
       role="group"
-      aria-label={`${title} contact folder`}
+      aria-label={`${title} whitelist folder`}
       initial="rest"
       animate="rest"
       whileHover={reduceMotion ? undefined : "hover"}
@@ -41,7 +41,7 @@ export default function ContactFolderCard({ title, subtitle, resellerName = "", 
         >
           <div className="flex h-7 items-center gap-1.5 border-b border-border px-2.5">
             <FileSpreadsheet className="size-3.5 shrink-0 text-primary" strokeWidth={1.7} />
-            <span className="min-w-0 flex-1 truncate text-[10px] font-semibold">{title} contacts</span>
+            <span className="min-w-0 flex-1 truncate text-[10px] font-semibold">{title} whitelist numbers</span>
             <span className="text-[9px] text-muted-foreground">.xlsx</span>
           </div>
           <table className="w-full table-fixed border-collapse font-mono text-[10px] leading-none text-muted-foreground">

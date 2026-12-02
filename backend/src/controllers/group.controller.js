@@ -126,7 +126,7 @@ export const getGroups = async (req, res) => {
 
 export const getGroupById = async (req, res) => {
     try {
-        if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only super admins can open admin contact folders." });
+        if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only super admins can open admin whitelist folders." });
         if (!mongoose.isObjectIdOrHexString(req.params.id)) return res.status(400).json({ success: false, message: "Invalid folder ID." });
         const group = await groupModel.findOne({ _id: req.params.id, userId: req.user._id, isDeleted: false }).populate(sourceUserPopulation);
         if (!group) return res.status(404).json({ success: false, message: "Folder not found." });

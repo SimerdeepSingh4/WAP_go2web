@@ -39,7 +39,7 @@ const navigation = {
     ["Users", "/users", Users],
     ["Credits", "/credits", Wallet],
     ["Transactions", "/activity", ReceiptText],
-    ["Contacts", "/contacts", Users],
+    ["Whitelist Numbers", "/whitelist-numbers", Users],
     ["Activity log", "/audit", ShieldCheck],
     ["Reconciliation", "/reconciliation", ShieldCheck],
     ["Notifications", "/notifications", Bell],

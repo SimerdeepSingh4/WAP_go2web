@@ -75,7 +75,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
         <h2 className="text-sm font-semibold">Repeated numbers <span className="ml-1 font-normal tabular-nums text-muted-foreground">{data?.rows.length ?? ""}</span></h2>
         {data && <p className="mt-1 break-words text-[11px] text-muted-foreground">{data.totalUserCampaigns} submitted {data.totalUserCampaigns === 1 ? "campaign" : "campaigns"} by <span className="font-medium text-foreground">{data.username}</span></p>}
       </div>
-      <Link to="/admin/contacts" className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline">Contacts</Link>
+      <Link to="/admin/whitelist-numbers" className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline">Whitelist Numbers</Link>
     </header>
 
     <div className="flex items-center gap-1 border-b border-border pb-2">
@@ -107,7 +107,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
       {selectedNumbers.length > 0 && <div aria-label="Selected number actions" className="border-b border-border py-2">
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="font-medium tabular-nums">{selectedNumbers.length} selected</span>
-          <Button size="xs" variant="ghost" disabled={saveContacts.isPending} onClick={() => saveContacts.mutate(selectedNumbers)}>{saveContacts.isPending ? "Saving..." : "Save to Contacts"}</Button>
+          <Button size="xs" variant="ghost" disabled={saveContacts.isPending} onClick={() => saveContacts.mutate(selectedNumbers)}>{saveContacts.isPending ? "Saving..." : "Save to Whitelist Numbers"}</Button>
           <Button size="xs" variant="ghost" disabled={saveContacts.isPending} onClick={() => setSelected(new Set())}>Clear</Button>
         </div>
         <p className="mt-1 text-[11px] text-muted-foreground">Folder: {data.username}</p>

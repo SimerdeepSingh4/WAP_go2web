@@ -109,6 +109,19 @@
 .reseller-overview .overview-record-meta { margin-bottom: auto; }
 .reseller-overview .overview-review-footer { row-gap: 6px; }
 .reseller-overview .portal-page-actions { flex-wrap: wrap; max-width: 100%; }
+@media (min-width: 641px) {
+  .user-purchase-rates .overview-metric-sub:nth-child(3) {
+    grid-column: 1 / -1;
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 8px 12px;
+    border: 0;
+    border-block-start: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+    padding-block-start: 10px;
+    padding-inline-start: 0;
+  }
+}
 @media (max-width: 600px) {
   .reseller-overview .portal-greeting { flex-direction: column; align-items: stretch; }
   .reseller-overview .portal-page-actions > a { flex: 1 1 auto; }
