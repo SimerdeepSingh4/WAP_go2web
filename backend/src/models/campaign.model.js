@@ -387,6 +387,7 @@ const campaignSchema = new mongoose.Schema(
         maskReportNumbers: { type: Boolean, default: true },
         publishedSpreadsheet: { type: mongoose.Schema.Types.Mixed, default: null },
         recipientCategoryLabels: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+        recipientCategoryReasons: { type: mongoose.Schema.Types.Mixed, default: undefined },
         customRecipientTabs: [
             {
                 key: { type: String, required: true },

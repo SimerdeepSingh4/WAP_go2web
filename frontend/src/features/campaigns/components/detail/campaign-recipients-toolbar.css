@@ -1,0 +1,27 @@
+.campaign-recipients-toolbar .campaign-recipient-control {
+  height: 38px;
+  min-height: 38px;
+  border: 1px solid var(--input);
+  border-radius: 8px;
+  background-color: var(--card);
+  font-size: 13px;
+}
+
+.campaign-recipients-toolbar select.campaign-recipient-control {
+  padding: 6px 28px 6px 10px;
+  background-position: right 8px center;
+  background-size: 14px;
+  text-overflow: ellipsis;
+}
+
+.campaign-recipients-toolbar .campaign-recipient-control:focus {
+  border-color: var(--ring);
+  outline: none;
+  box-shadow: none;
+}
+
+@media (max-width: 639px) {
+  .campaign-recipients-toolbar input.campaign-recipient-control {
+    font-size: 16px;
+  }
+}

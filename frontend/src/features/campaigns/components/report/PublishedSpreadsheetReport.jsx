@@ -10,14 +10,16 @@ import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import {
+  NO_REPORT_REASON,
   REPORT_ROW_COLUMN_LABEL,
   formatReportCellValue,
   formatReportColumnLabel,
   formatReportDeliveryStatus,
-  formatReportFailureReason,
+  formatReportReason,
 } from "@campaign-sheet";
 
 const text = (value) => typeof value === "boolean" ? value ? "Yes" : "No" : String(value ?? "");
+const rowReason = (row) => formatReportReason(row.values?.category, row);
 
 function ReportCell({ column, value, row }) {
   if (column.field === "status") {
@@ -27,7 +29,7 @@ function ReportCell({ column, value, row }) {
     return <span className="whitespace-nowrap text-foreground">{formatReportCellValue(column, value, row)}</span>;
   }
   if (column.field === "category") {
-    return <span className="block max-w-64 whitespace-pre-wrap break-words text-muted-foreground">{formatReportFailureReason(value, row)}</span>;
+    return <span className="block max-w-64 whitespace-pre-wrap break-words text-muted-foreground">{rowReason(row)}</span>;
   }
   if (typeof value === "boolean") return <span className={`inline-flex items-center gap-1 text-xs ${value ? "text-foreground" : "text-muted-foreground"}`}>{value && <Check className="size-3" />}{text(value)}</span>;
   return <span className={`block max-w-72 whitespace-pre-wrap break-words ${column.field === "phoneNumber" ? "font-mono font-medium tracking-wide text-foreground" : value === "" || value == null ? "text-muted-foreground/50" : "text-muted-foreground"}`}>{text(value) || "—"}</span>;
@@ -37,16 +39,17 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
   const sheet = campaign.publishedSpreadsheet;
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search);
-  const [category, setCategory] = useState("");
+  const [reasonFilter, setReasonFilter] = useState("");
   const [deliveryStatus, setDeliveryStatus] = useState("");
   const [sort, setSort] = useState(null);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(100);
   const [downloading, setDownloading] = useState(false);
   const overview = useMemo(() => {
-    const categories = new Map(), statuses = new Map();
+    const reasons = new Map(), statuses = new Map();
     for (const row of sheet.rows) {
-      categories.set(row.category || "Uncategorized", (categories.get(row.category || "Uncategorized") || 0) + 1);
+      const reason = rowReason(row);
+      reasons.set(reason, (reasons.get(reason) || 0) + 1);
       const status = String(row.status || "queued").toLowerCase();
       statuses.set(status, (statuses.get(status) || 0) + 1);
     }
@@ -63,16 +66,20 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
       ...(congestion ? [["Congestion", congestion, "bg-amber-400"]] : []),
       ["Other", total - delivered - failed - sent - congestion, "bg-slate-300 dark:bg-slate-600"],
     ];
-    return { categories: [...categories], statuses: [...statuses], delivered, deliveryResults, total, rate: total ? Math.round(delivered / total * 100) : 0 };
+    return { reasons: [...reasons], statuses: [...statuses], delivered, deliveryResults, total, rate: total ? Math.round(delivered / total * 100) : 0 };
   }, [sheet.rows]);
   const rows = useMemo(() => {
     const query = deferredSearch.trim().toLowerCase();
     const filtered = sheet.rows.filter((row) => {
-      if (category && (row.category || "Uncategorized") !== category) return false;
+      if (reasonFilter && rowReason(row) !== reasonFilter) return false;
       if (deliveryStatus && String(row.status || "queued").toLowerCase() !== deliveryStatus) return false;
       if (!query) return true;
       if (String(row.rowNumber) === query.replace(/^#/, "")) return true;
       return sheet.columns.some((column) => {
+        if (column.field === "category") {
+          const reason = rowReason(row);
+          return reason !== NO_REPORT_REASON && reason.toLowerCase().includes(query);
+        }
         const rawValue = row.values[column.id];
         return text(rawValue).toLowerCase().includes(query)
           || text(formatReportCellValue(column, rawValue, row)).toLowerCase().includes(query);
@@ -87,15 +94,15 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
       });
     }
     return filtered;
-  }, [sheet.rows, sheet.columns, deferredSearch, category, deliveryStatus, sort]);
+  }, [sheet.rows, sheet.columns, deferredSearch, reasonFilter, deliveryStatus, sort]);
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
   const currentPage = Math.min(page, pages - 1);
   const summary = sheet.summary || {};
   const creditPlan = embedded ? summary.creditPlan : undefined;
   const creditsCharged = summary.creditsCharged || 0;
   const creditsRefunded = summary.creditsRefunded || 0;
-  const filtered = Boolean(search || category || deliveryStatus);
-  const clearFilters = () => { setSearch(""); setCategory(""); setDeliveryStatus(""); setPage(0); };
+  const filtered = Boolean(search || reasonFilter || deliveryStatus);
+  const clearFilters = () => { setSearch(""); setReasonFilter(""); setDeliveryStatus(""); setPage(0); };
   const selectClass = "h-9 max-w-full min-w-0 rounded-lg border border-input bg-background px-2.5 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30";
   const download = async () => {
     setDownloading(true);
@@ -157,7 +164,16 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-5"><div className="space-y-1"><h2 id="recipient-report-heading" className="flex items-center gap-2 text-sm font-semibold text-foreground"><FileSpreadsheet className="size-3.5 text-muted-foreground" /> Recipient details<span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">{number(overview.total)}</span></h2><p className="text-[11px] text-muted-foreground">Message results and credits for each recipient.</p></div><span className="inline-flex items-center gap-1.5 rounded-md bg-muted/40 px-2 py-1 text-[10px] font-medium text-muted-foreground"><ShieldCheck className="size-3" /> Read only</span></div>
         <div className="flex flex-col gap-2.5 border-y border-border bg-muted/20 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:px-5">
           <div className="relative min-w-0 flex-1 sm:min-w-52"><Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input type="search" aria-label="Search report" placeholder="Search phone, row or notes..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }} className="h-9 w-full bg-background pl-9 text-xs focus-visible:ring-2 focus-visible:ring-ring/20" /></div>
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center"><label className="flex min-w-0 items-center gap-1.5"><Filter aria-hidden="true" className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" /><select aria-label="Filter failure reason" value={category} onChange={(event) => { setCategory(event.target.value); setPage(0); }} className={`${selectClass} w-full sm:w-44`}><option value="">All failure reasons</option>{overview.categories.map(([name, count]) => <option key={name} value={name}>{name === "Delivered / Valid Numbers" ? "None (Delivered)" : formatReportFailureReason(name, { status: "failed" })} ({number(count)})</option>)}</select></label><select aria-label="Filter delivery status" value={deliveryStatus} onChange={(event) => { setDeliveryStatus(event.target.value); setPage(0); }} className={`${selectClass} sm:w-40`}><option value="">Delivery Status</option>{overview.statuses.map(([status, count]) => <option key={status} value={status}>{formatReportDeliveryStatus(status)} ({number(count)})</option>)}</select></div>
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:items-center">
+            <label className="flex min-w-0 items-center gap-1.5">
+              <Filter aria-hidden="true" className="hidden size-3.5 shrink-0 text-muted-foreground sm:block" />
+              <select aria-label="Filter delivery reason" value={reasonFilter} onChange={(event) => { setReasonFilter(event.target.value); setPage(0); }} className={`${selectClass} w-full sm:w-44`}>
+                <option value="">All delivery reasons</option>
+                {overview.reasons.map(([reason, count]) => <option key={reason} value={reason}>{reason === NO_REPORT_REASON ? "No reason" : reason} ({number(count)})</option>)}
+              </select>
+            </label>
+            <select aria-label="Filter delivery status" value={deliveryStatus} onChange={(event) => { setDeliveryStatus(event.target.value); setPage(0); }} className={`${selectClass} sm:w-40`}><option value="">Delivery Status</option>{overview.statuses.map(([status, count]) => <option key={status} value={status}>{formatReportDeliveryStatus(status)} ({number(count)})</option>)}</select>
+          </div>
           {filtered && <Button type="button" variant="ghost" size="sm" onClick={clearFilters} className="h-9 self-start gap-1 text-xs"><X className="size-3" /> Clear</Button>}
         </div>
         <p className="recipient-scroll-hint">Swipe sideways for more columns. Phone numbers stay in view.</p><div role="region" aria-label="Scrollable recipient report" tabIndex={0} className="recipient-table-scroll max-h-[min(60vh,560px)] overscroll-contain" aria-busy={search !== deferredSearch}>

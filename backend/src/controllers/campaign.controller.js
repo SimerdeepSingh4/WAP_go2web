@@ -12,7 +12,7 @@ import { notifyUser, notifyRole, notifyReseller } from "../services/socket.servi
 import { scheduleCampaignJob, cancelCampaignJob } from "../queues/campaign.queue.js";
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
-import { normalizeColumns, normalizeExcelColumns, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
+import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
@@ -404,11 +404,12 @@ export const exportRecipientDraft = async (req, res) => {
         if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only Super Admin can export draft recipients." });
         const campaign = await campaignModel.findById(req.params.id);
         if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
-        const { entries, spreadsheetColumns, excelColumns = campaign.excelColumns, cards = [], originalEntries = [] } = req.body;
+        const { entries, spreadsheetColumns, excelColumns = campaign.excelColumns, cards = [], originalEntries = [], recipientCategoryReasons } = req.body;
         if (!Array.isArray(entries) || !entries.length) return res.status(400).json({ success: false, message: "Add recipient numbers before downloading." });
         if (!Array.isArray(cards) || cards.length > 40 || cards.some((card) => !card || typeof card.key !== "string" || typeof card.label !== "string")) return res.status(400).json({ success: false, message: "Invalid recipient cards." });
         if (!Array.isArray(originalEntries)) return res.status(400).json({ success: false, message: "Invalid original recipient list." });
-        const sheet = buildPublishedSheet(usesCampaignCredits(campaign) ? entries : normalizeDuplicateRows(entries), spreadsheetColumns);
+        const reasons = recipientCategoryReasons === undefined ? campaign.recipientCategoryReasons : normalizeReportCategoryReasons(recipientCategoryReasons);
+        const sheet = buildPublishedSheet(usesCampaignCredits(campaign) ? entries : normalizeDuplicateRows(entries), spreadsheetColumns, reasons);
         const workbook = xlsx.utils.book_new();
         const names = new Set();
         const append = (label, rows, firstColumnWidth = 10) => {
@@ -1168,7 +1169,7 @@ export const getCampaigns = async (req, res) => {
 
         let query = campaignModel
             .find(filter)
-            .select("-recipientInputAudit -originalRecipients -recipients -recipientReport.records -recipientEntries -spreadsheetColumns -excelColumns -publishedSpreadsheet.rows -publishedSpreadsheet.columns -publishedSpreadsheet.excelColumns -customRecipientTabs -deletedTabKeys -draftReportNotes -recipientCategoryLabels")
+            .select("-recipientInputAudit -originalRecipients -recipients -recipientReport.records -recipientEntries -spreadsheetColumns -excelColumns -publishedSpreadsheet.rows -publishedSpreadsheet.columns -publishedSpreadsheet.excelColumns -customRecipientTabs -deletedTabKeys -draftReportNotes -recipientCategoryLabels -recipientCategoryReasons")
             .populate("userId", "username email role dp_img")
             .sort({ createdAt: -1 });
         if (limitNum > 0) query = query.limit(limitNum);
@@ -1263,6 +1264,7 @@ export const getCampaignById = async (req, res) => {
         if (isSuperAdmin) campaign.recipientEntries = restoreOriginalCampaignEntries(campaign);
         const view = campaign;
         if (isEditorView && Array.isArray(view.recipientEntries) && view.recipientEntries.length > 0 && view.status !== "failed") {
+            view.originalReportRowCount = originalCampaignEntries(view).length;
             delete view.recipients;
             delete view.originalRecipients;
             if (view.recipientReport) view.recipientReport = { ...view.recipientReport, records: [] };
@@ -2032,7 +2034,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
 
         const { id } = req.params;
         let { entries } = req.body;
-        const { customTabs, deletedTabKeys, spreadsheetColumns, spreadsheetRevision, reportNotes, recipientCategoryLabels } = req.body;
+        const { customTabs, deletedTabKeys, spreadsheetColumns, spreadsheetRevision, reportNotes, recipientCategoryLabels, recipientCategoryReasons } = req.body;
         const { saveMode } = req.body;
 
         if (!entries || !Array.isArray(entries)) {
@@ -2100,6 +2102,9 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
         if (spreadsheetSave) {
           try {
             sheetColumns = normalizeColumns(spreadsheetColumns);
+                if (recipientCategoryReasons !== undefined) {
+                    campaign.recipientCategoryReasons = normalizeReportCategoryReasons(recipientCategoryReasons);
+                }
             const layout = req.body.excelColumns === undefined ? campaign.excelColumns : req.body.excelColumns;
             excelColumns = layout == null ? null : normalizeExcelColumns(layout, sheetColumns);
             const rowIds = new Set();
@@ -2117,7 +2122,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             });
             if ([...knownIds].some((rowNumber) => !rowIds.has(rowNumber))) throw new Error("Keep existing recipient rows and their All indexes. Move rows into a category instead of deleting them.");
             if (saveMode === "publish") {
-              const rawPublishedSheet = buildPublishedSheet(entries, sheetColumns);
+              const rawPublishedSheet = buildPublishedSheet(entries, sheetColumns, campaign.recipientCategoryReasons);
               publishedSheet = campaign.maskReportNumbers !== false ? maskSheetPhoneNumbers(rawPublishedSheet) : rawPublishedSheet;
             }
           } catch (error) { error.statusCode = 400; throw error; }
@@ -2234,6 +2239,10 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
         if (useChunkedStorage) {
             await saveSpreadsheetRows(campaign._id, "draft", entries, mongoSession);
             campaign.recipientEntries = [];
+            // Record the baseline when an older publication receives a new draft.
+            if (saveMode === "draft" && campaign.publishedSpreadsheet?.publishedAt && campaign.publishedSpreadsheet.spreadsheetRevision === undefined) {
+                campaign.publishedSpreadsheet = { ...campaign.publishedSpreadsheet, spreadsheetRevision: campaign.spreadsheetRevision || 0 };
+            }
             campaign.spreadsheetRevision = (campaign.spreadsheetRevision || 0) + 1;
         } else {
             campaign.recipientEntries = entries;
@@ -2275,6 +2284,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             await saveSpreadsheetRows(campaign._id, "published", publishedSheet.rows, mongoSession);
             campaign.publishedSpreadsheet = {
                 columns: publishedSheet.columns, excelColumns, status: campaign.status, notes: campaign.draftReportNotes, publishedAt, publishedBy: req.user._id,
+                spreadsheetRevision: campaign.spreadsheetRevision,
                 summary: {
                     total: entries.length, delivered: entries.filter((row) => ["delivered", "read"].includes(row.status)).length,
                     failed: entries.filter((row) => row.status === "failed").length, read: entries.filter((row) => row.status === "read").length,

@@ -1,4 +1,4 @@
-import { buildPublishedSheet, maskSheetPhoneNumbers, normalizeDuplicateRows } from "../../../../../shared/campaignSpreadsheet.js";
+import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, maskSheetPhoneNumbers, normalizeDuplicateRows } from "../../../../../shared/campaignSpreadsheet.js";
 import { failureReportSheet } from "../../../../../shared/campaignFailure.js";
 import { campaignCreditsForRefunds } from "../../../../../shared/campaignCreditPricing.js";
 
@@ -8,8 +8,19 @@ export function reportCreditPlan(campaign, entries) {
   const refundCount = entries.filter((row) => row.billingAction === "refund").length;
   const charge = campaign.campaignCreditCharge;
   if (charge?.buttonPricing) {
-    const refundAmount = campaignCreditsForRefunds(charge, Math.min(refundCount, charge.submittedRowCount));
-    return { refundCount, refundAmount, chargedAmount: campaign.creditsDeducted - refundAmount };
+    const refundBase = Math.min(refundCount, charge.submittedRowCount);
+    const chargedBase = charge.submittedRowCount - refundBase;
+    const refundAmount = campaignCreditsForRefunds(charge, refundBase);
+    const chargedAmount = campaign.creditsDeducted - refundAmount;
+    return {
+      refundCount,
+      refundAmount,
+      chargedAmount,
+      buttonBreakdown: {
+        charged: { base: chargedBase, button: chargedAmount - chargedBase },
+        refund: { base: refundBase, button: refundAmount - refundBase },
+      },
+    };
   }
   return {
     refundCount,
@@ -27,7 +38,7 @@ export function buildCampaignReportPreview(campaign) {
   }
   const categorized = campaign.category === "CAMPAIGN" || Boolean(campaign.campaignCreditCharge);
   const entries = categorized ? campaign.recipientEntries || [] : normalizeDuplicateRows(campaign.recipientEntries || []);
-  const rawSheet = buildPublishedSheet(entries, campaign.spreadsheetColumns);
+  const rawSheet = buildPublishedSheet(entries, campaign.spreadsheetColumns, campaign.recipientCategoryReasons);
   const sheet = maskNumbers ? maskSheetPhoneNumbers(rawSheet) : rawSheet;
   const creditPlan = reportCreditPlan(campaign, entries);
   const creditsCharged = campaign.creditsDeducted || 0;
@@ -50,4 +61,23 @@ export function buildCampaignReportPreview(campaign) {
       },
     },
   };
+}
+
+export function summarizeReportOutcomes(rows, publishedRows) {
+  const outcomeForRow = (row) => {
+    const status = formatReportDeliveryStatus(row.values?.status || row.status || "queued");
+    const credit = formatReportCreditStatus(row.values?.billingAction || row.billingAction || "keep");
+    const reason = formatReportReason(row.values?.category, row);
+    return { status, credit, reason: reason === NO_REPORT_REASON ? "" : reason };
+  };
+  const previous = new Map(publishedRows?.map((row) => [row.rowNumber, JSON.stringify(outcomeForRow(row))]));
+  const groups = new Map();
+  for (const row of rows) {
+    const outcome = outcomeForRow(row);
+    const key = JSON.stringify(outcome);
+    if (previous.get(row.rowNumber) === key) continue;
+    if (!groups.has(key)) groups.set(key, { ...outcome, count: 0 });
+    groups.get(key).count++;
+  }
+  return [...groups.values()].sort((a, b) => b.count - a.count);
 }

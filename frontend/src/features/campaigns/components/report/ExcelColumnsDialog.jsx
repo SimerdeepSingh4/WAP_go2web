@@ -1,14 +1,16 @@
 import { useRef, useState } from "react";
-import { ArrowDown, ArrowUp, Columns3, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronDown, Columns3, Download, FileSpreadsheet, Loader2, Plus, Trash2 } from "lucide-react";
 import { defaultExcelColumns, MAX_EXCEL_COLUMNS, normalizeExcelColumns } from "@campaign-sheet";
 import { Button } from "@/components/ui/button";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { Input } from "@/components/ui/input";
 
-export default function ExcelColumnsDialog({ columns, value, onChange, disabled }) {
+export default function ExcelColumnsDialog({ columns, value, onChange, disabled, onDownload, isDownloading, downloadDisabled }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState([]);
   const nextTextId = useRef(0);
+  const menuTrigger = useRef(null);
   const defaults = defaultExcelColumns(columns);
   const defaultLabels = new Map(defaults.map(({ id, label }) => [id, label]));
   const hasVisibleColumn = draft.some(({ hidden }) => !hidden);
@@ -44,10 +46,22 @@ export default function ExcelColumnsDialog({ columns, value, onChange, disabled 
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogTrigger render={<Button type="button" variant="outline" size="sm" disabled={disabled} />}>
-        <Columns3 className="size-3.5" /> Excel columns
-      </DialogTrigger>
-      <DialogContent className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger render={<Button ref={menuTrigger} type="button" variant="outline" size="sm" disabled={disabled} aria-busy={isDownloading} />}>
+          {isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <FileSpreadsheet className="size-3.5" />}
+          Excel
+          <ChevronDown className="size-3.5" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-40">
+          <DropdownMenuItem onClick={onDownload} disabled={isDownloading || downloadDisabled}>
+            <Download aria-hidden="true" /> Download Excel
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => handleOpenChange(true)}>
+            <Columns3 aria-hidden="true" /> Excel columns
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <DialogContent finalFocus={menuTrigger} className="flex max-h-[85dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-lg">
         <DialogHeader className="gap-1.5 px-5 pt-5 pr-12 pb-4">
           <DialogTitle>Excel columns</DialogTitle>
           <DialogDescription className="text-xs leading-5">Rename or reorder columns on All recipients and category detail worksheets. Uncheck any column to hide it.</DialogDescription>

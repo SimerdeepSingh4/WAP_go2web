@@ -1,3 +1,5 @@
+import { RECIPIENT_ENTRY_SOURCES } from "../../../../../shared/campaignRecipients.js";
+
 export const emptyRecipientActivity = () => ({ hasPasted: false, pasteCount: 0, wasModifiedAfterPaste: false, suspiciousOverwrite: false, finalTextLength: 0 });
 
 export function recordRecipientPaste(activity) {
@@ -46,7 +48,7 @@ export function updateRecipientMarks(before, text, mode = "manual", selection) {
     let source;
     if (same && same.value === row.value) source = same.source;
     else if (mode !== "manual") source = known.get(row.value.replace(/\D/g, "")) || mode;
-    else source = touched.some(old => ["pasted", "imported", "edited"].includes(old.source) && row.start <= start && row.end >= nextEnd) ? "edited" : "manual";
+    else source = touched.some(old => old.source !== "manual" && row.start <= start && row.end >= nextEnd) ? "edited" : "manual";
     const key = row.value.replace(/\D/g, "");
     if (["manual", "edited"].includes(source) && /^\d{10,15}$/.test(key)) known.set(key, source === "edited" || known.get(key) === "edited" ? "edited" : "manual");
     return { ...row, source };
@@ -54,4 +56,32 @@ export function updateRecipientMarks(before, text, mode = "manual", selection) {
   return { text, rows, sourceMemory: [...known] };
 }
 
-export const recipientNumberFlags = rows => rows.flatMap((row, index) => row.source === "manual" ? [[index + 1, 1]] : row.source === "edited" ? [[index + 1, 2]] : []);
+export function encodeRecipientSources(rows) {
+  return rows.map(({ source }) => Math.max(0, RECIPIENT_ENTRY_SOURCES.indexOf(source))).join("");
+}
+
+export function recipientMarkMap(activity) {
+  if (typeof activity?.recipientSources === "string") {
+    const marks = new Map();
+    for (let index = 0; index < activity.recipientSources.length; index++) {
+      const mark = Number(activity.recipientSources[index]);
+      if (mark && RECIPIENT_ENTRY_SOURCES[mark]) marks.set(index + 1, mark);
+    }
+    return marks;
+  }
+  if (activity?.numberFlags) return new Map(activity.numberFlags);
+  const marks = new Map();
+  for (const { position, source } of activity?.rows || []) {
+    const mark = RECIPIENT_ENTRY_SOURCES.indexOf(source);
+    if (mark > 0) marks.set(position, mark);
+  }
+  return marks;
+}
+
+export function restoreRecipientRows(text, saved) {
+  const marks = recipientMarkMap(saved);
+  return recipientMarkTokens(text).map((row, index) => ({
+    ...row,
+    source: RECIPIENT_ENTRY_SOURCES[marks.get(index + 1)] || "unknown",
+  }));
+}

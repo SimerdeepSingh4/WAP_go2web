@@ -1,3 +1,6 @@
+// The index is the source code stored for each submitted recipient row.
+export const RECIPIENT_ENTRY_SOURCES = Object.freeze(["unknown", "manual", "edited", "pasted", "imported"]);
+
 // Campaign creation uses one unformatted phone number per line.
 // Keep these rules shared so API requests cannot bypass the form validation.
 export function campaignRecipientError(value) {

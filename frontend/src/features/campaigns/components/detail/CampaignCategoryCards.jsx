@@ -8,7 +8,6 @@ import {
   Plus,
   Trash2,
   FileSpreadsheet,
-  Download,
   Play,
   Loader2,
   Pencil,
@@ -18,9 +17,20 @@ import {
   Info,
   Send,
   CircleAlert,
+  ListChecks,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Dialog,
@@ -29,22 +39,29 @@ import {
   DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogTrigger,
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
-import { initialCampaignReportRows } from "../../../../../../shared/campaignContacts.js";
+import { initialCampaignReportRows, originalCampaignEntries } from "../../../../../../shared/campaignContacts.js";
 import { BASE_COLUMNS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeDuplicateRows } from "@campaign-sheet";
 import { number, published } from "@/lib/format";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
-import { useAuth } from "@/features/auth/hooks/useAuth";
+import { useAuth } from "@/features/auth/hooks/useAuth";  
 import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "../../lib/draftStorage";
+import { countReportNumbers, findMovedDuplicateRows, findUnassignedReportRows, validateReportCategoryNumbers } from "../../lib/reportCategoryNumbers";
 import { reportCreditPlan } from "../../lib/reportPreview";
 import OriginalUploadPreview from "../report/OriginalUploadPreview";
 import ExcelColumnsDialog from "../report/ExcelColumnsDialog";
 
 const digits = (v) => String(v ?? "").replace(/\D/g, "") || String(v ?? "").trim();
+
+function creditCaption(breakdown) {
+  if (!breakdown) return "Credits";
+  return `${number(breakdown.base)} base + ${number(breakdown.button)} button credits`;
+}
 
 const DELIVERY_STATUS_DETAILS = {
   delivered: { icon: CheckCircle2, description: "Delivery was confirmed.", color: "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" },
@@ -56,10 +73,13 @@ const DELIVERY_STATUS_OPTIONS = REPORT_DELIVERY_STATUSES.map((value) => ({
   value, label: `Status: ${formatReportDeliveryStatus(value)}`,
 }));
 
+const MAX_CATEGORY_NAME_LENGTH = 80;
+
 const DEFAULT_CARDS = [
   {
     key: "delivered",
     label: "Delivered / Valid Numbers",
+    title: "Delivered / valid",
     description: "Successfully delivered messages to recipient",
     defaultBilling: "keep",
     defaultStatus: "delivered",
@@ -67,6 +87,7 @@ const DEFAULT_CARDS = [
   {
     key: "duplicate",
     label: "Duplicate Numbers",
+    title: "Duplicates",
     description: "Duplicate numbers detected in submission",
     defaultBilling: "refund",
     defaultStatus: "failed",
@@ -74,6 +95,7 @@ const DEFAULT_CARDS = [
   {
     key: "wrong",
     label: "Wrong Numbers",
+    title: "Wrong numbers",
     description: "Invalid format, wrong country code or wrong number",
     defaultBilling: "refund",
     defaultStatus: "failed",
@@ -81,11 +103,23 @@ const DEFAULT_CARDS = [
   {
     key: "non_whatsapp",
     label: "Not on WhatsApp Numbers",
+    title: "Not on WhatsApp",
     description: "Numbers not registered on WhatsApp",
     defaultBilling: "refund",
     defaultStatus: "failed",
   },
 ];
+
+function categoryNameError(value, cards, currentKey) {
+  const name = value.trim();
+  if (!name) return "Enter a category name.";
+  if (name.length > MAX_CATEGORY_NAME_LENGTH) return `Use ${MAX_CATEGORY_NAME_LENGTH} characters or fewer.`;
+  const normalized = name.toLowerCase();
+  if (cards.some(({ key, label, title }) => key !== currentKey && (
+    label.trim().toLowerCase() === normalized || title.trim().toLowerCase() === normalized
+  ))) return "A category with this name already exists.";
+  return "";
+}
 
 export default function CampaignCategoryCards({ campaign }) {
   const queryClient = useQueryClient();
@@ -95,6 +129,7 @@ export default function CampaignCategoryCards({ campaign }) {
   const draftKey = `admin-report-cards:${adminId}:${campaign._id}`;
   const [draftReady, setDraftReady] = useState(false);
   const draftSaveTimer = useRef(null);
+  const draftStorageQueue = useRef(Promise.resolve());
 
   const isCategorized = Boolean(campaign.campaignCreditCharge || campaign.category === "CAMPAIGN");
 
@@ -111,12 +146,37 @@ export default function CampaignCategoryCards({ campaign }) {
     }));
   }, [campaign]);
 
+  const { knownNumbers, primarySlots, duplicateSlots } = useMemo(() => {
+    const knownNumbers = new Set();
+    const primarySlots = new Map();
+    const duplicateSlots = new Map();
+    for (const { phoneNumber, initialTab, isDuplicate } of originalUploadedNumbers) {
+      knownNumbers.add(phoneNumber);
+      const slots = isDuplicate || initialTab === "duplicate" ? duplicateSlots : primarySlots;
+      slots.set(phoneNumber, (slots.get(phoneNumber) ?? 0) + 1);
+    }
+    return { knownNumbers, primarySlots, duplicateSlots };
+  }, [originalUploadedNumbers]);
+  const originalReportRowCount = useMemo(() => (
+    campaign.originalReportRowCount ?? originalCampaignEntries(campaign).length
+  ), [campaign]);
+  const refundableNumbers = useMemo(() => {
+    if (!isCategorized && campaign.userId?.role === "Super Admin") return undefined;
+    const refundableNumbers = new Set();
+    for (const { rowNumber, phoneNumber } of originalUploadedNumbers) {
+      if (rowNumber <= originalReportRowCount) refundableNumbers.add(phoneNumber);
+    }
+    return refundableNumbers;
+  }, [campaign.userId?.role, isCategorized, originalReportRowCount, originalUploadedNumbers]);
+
   /* ---------------- 2. Custom Categories State ---------------- */
   const [customCards, setCustomCards] = useState(
     campaign.customRecipientTabs || []
   );
 
   const [cardLabels, setCardLabels] = useState(campaign.recipientCategoryLabels || {});
+  // Keep explicit reasons from saved reports and older browser drafts.
+  const [cardReasons, setCardReasons] = useState(campaign.recipientCategoryReasons);
   const [maskNumbers, setMaskNumbers] = useState(campaign.maskReportNumbers !== false);
   const [excelColumns, setExcelColumns] = useState(campaign.excelColumns ?? null);
   const [savedRevision, setSavedRevision] = useState(campaign.spreadsheetRevision || 0);
@@ -126,16 +186,14 @@ export default function CampaignCategoryCards({ campaign }) {
     return [...DEFAULT_CARDS, ...customCards].map((card) => ({
       ...card,
       label: cardLabels[card.key] || card.label,
+      title: cardLabels[card.key] || card.title || card.label,
       defaultStatus: card.defaultStatus || card.deliveryStatus || ((card.defaultBilling || card.billingAction) === "refund" ? "failed" : "delivered"),
     }));
   }, [customCards, cardLabels]);
+  const renameError = categoryNameError(renameValue, allCards, renameCard);
   const handleRenameCard = () => {
+    if (!renameCard || renameError) return;
     const label = renameValue.trim();
-    if (!label || !renameCard) return;
-    if (allCards.some((card) => card.key !== renameCard && card.label.toLowerCase() === label.toLowerCase())) {
-      toast.add({ title: "A category with this name already exists", type: "error" });
-      return;
-    }
     setCardLabels((previous) => ({ ...previous, [renameCard]: label }));
     setRenameCard(null);
   };
@@ -204,11 +262,28 @@ export default function CampaignCategoryCards({ campaign }) {
   });
 
   const currentSnapshot = useMemo(
-    () => JSON.stringify({ customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }),
-    [customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]
+    () => JSON.stringify({ customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }),
+    [customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]
   );
   const [serverSnapshot, setServerSnapshot] = useState(currentSnapshot);
   const hasLocalEdits = currentSnapshot !== serverSnapshot;
+  const [missingRows, setMissingRows] = useState([]);
+  const [pendingReportAction, setPendingReportAction] = useState(null);
+  const goBackRef = useRef(null);
+
+  const handleReset = () => {
+    const saved = JSON.parse(serverSnapshot);
+    window.clearTimeout(draftSaveTimer.current);
+    setCustomCards(saved.customCards);
+    setCardLabels(saved.cardLabels);
+    setCardReasons(saved.cardReasons);
+    setCardBillings(saved.cardBillings);
+    setCardStatuses(saved.cardStatuses);
+    setCardTexts(saved.cardTexts);
+    setMaskNumbers(saved.maskNumbers);
+    setExcelColumns(saved.excelColumns);
+    toast.add({ title: "Report changes reset", type: "info" });
+  };
 
   useEffect(() => {
     let active = true;
@@ -217,6 +292,7 @@ export default function CampaignCategoryCards({ campaign }) {
       if (draft) {
         setCustomCards(draft.customCards || campaign.customRecipientTabs || []);
         setCardLabels(draft.cardLabels || campaign.recipientCategoryLabels || {});
+        if (draft.cardReasons) setCardReasons(draft.cardReasons);
         setCardBillings(draft.cardBillings || {});
         if (draft.cardStatuses) setCardStatuses((prev) => ({ ...prev, ...draft.cardStatuses }));
         setCardTexts(draft.cardTexts || {});
@@ -235,14 +311,16 @@ export default function CampaignCategoryCards({ campaign }) {
     if (!draftReady) return undefined;
     window.clearTimeout(draftSaveTimer.current);
     if (!hasLocalEdits) {
-      removeCampaignDraft(draftKey).catch(() => {});
+      draftStorageQueue.current = draftStorageQueue.current.then(() => removeCampaignDraft(draftKey)).catch(() => {});
       return undefined;
     }
     draftSaveTimer.current = window.setTimeout(() => {
-      writeCampaignDraft(draftKey, { customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }).catch(() => {});
+      draftStorageQueue.current = draftStorageQueue.current.then(() => (
+        writeCampaignDraft(draftKey, { customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns })
+      )).catch(() => {});
     }, 250);
     return () => window.clearTimeout(draftSaveTimer.current);
-  }, [draftReady, draftKey, hasLocalEdits, customCards, cardLabels, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]);
+  }, [draftReady, draftKey, hasLocalEdits, customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]);
 
   // Read-only all contacts text
   const allContactsText = useMemo(() => {
@@ -252,49 +330,58 @@ export default function CampaignCategoryCards({ campaign }) {
   /* ---------------- 5. Parse Number Counts per Card ---------------- */
   const cardStats = useMemo(() => {
     const stats = {};
+    const duplicateBilling = cardBillings.duplicate || "refund";
+    const duplicateValidation = validateReportCategoryNumbers(cardTexts.duplicate || "", {
+      knownNumbers,
+      duplicateSlots,
+      refundableNumbers: duplicateBilling === "refund" ? refundableNumbers : undefined,
+    });
+    const keptDuplicates = countReportNumbers(duplicateValidation.phoneNumbers);
+    const slotsOutsideDuplicates = new Map(primarySlots);
+    for (const [phone, count] of duplicateSlots) {
+      const otherRows = (primarySlots.get(phone) ?? 0) + count - (keptDuplicates.get(phone) ?? 0);
+      slotsOutsideDuplicates.set(phone, Math.max(1, otherRows));
+    }
     for (const card of allCards) {
       const text = cardTexts[card.key] || "";
-      const lines = text
-        .split(/\r?\n/)
-        .map(digits)
-        .filter((p) => p.length >= 7);
       const billing = cardBillings[card.key] || card.defaultBilling || "keep";
+      const validation = card.key === "duplicate" ? duplicateValidation : validateReportCategoryNumbers(text, {
+        knownNumbers,
+        primarySlots: slotsOutsideDuplicates,
+        refundableNumbers: billing === "refund" ? refundableNumbers : undefined,
+      });
       stats[card.key] = {
-        count: lines.length,
-        phoneNumbers: lines,
+        ...validation,
         billing,
         status: cardStatuses[card.key] || card.defaultStatus || (billing === "refund" ? "failed" : "delivered"),
       };
     }
     return stats;
-  }, [cardTexts, cardBillings, cardStatuses, allCards]);
+  }, [cardTexts, cardBillings, cardStatuses, allCards, knownNumbers, primarySlots, duplicateSlots, refundableNumbers]);
 
   /* ---------------- 7. Auto-Sync Textarea Handler ---------------- */
   // When admin pastes/types into cardKey:
   // Removes those numbers from other cards so each number is in exactly one bucket
   const handleCardTextChange = (cardKey, newText) => {
-    const pastedNumbers = new Set(
-      newText
-        .split(/\r?\n/)
-        .map(digits)
-        .filter((p) => p.length >= 7)
-    );
+    if (cardKey === "duplicate") {
+      setCardTexts((prev) => ({ ...prev, [cardKey]: newText }));
+      return;
+    }
+    const { phoneNumbers } = validateReportCategoryNumbers(newText, { knownNumbers, primarySlots });
+    const pastedNumbers = new Set(phoneNumbers);
 
     setCardTexts((prev) => {
       const next = { ...prev, [cardKey]: newText };
 
       // Auto-sync: remove any of these numbers from other cards
       for (const otherKey of Object.keys(prev)) {
-        if (otherKey === cardKey || otherKey === "duplicate" || cardKey === "duplicate") continue;
+        if (otherKey === cardKey || otherKey === "duplicate") continue;
         const currentOtherText = prev[otherKey] || "";
         if (!currentOtherText.trim()) continue;
 
         const filteredLines = currentOtherText
-          .split(/\r?\n/)
-          .filter((line) => {
-            const clean = digits(line);
-            return !pastedNumbers.has(clean);
-          });
+          .split(/\r\n?|\n/)
+          .filter((line) => !pastedNumbers.has(line.trim()));
 
         next[otherKey] = filteredLines.join("\n");
       }
@@ -352,6 +439,7 @@ export default function CampaignCategoryCards({ campaign }) {
   const [newCatBilling, setNewCatBilling] = useState("refund");
   const [newCatStatus, setNewCatStatus] = useState("failed");
   const [newCatStatusTouched, setNewCatStatusTouched] = useState(false);
+  const newCategoryError = categoryNameError(newCatName, allCards);
 
   const handleOpenCreateCategory = () => {
     setNewCatName("");
@@ -366,11 +454,8 @@ export default function CampaignCategoryCards({ campaign }) {
 
   /* ---------------- 11. Create New Category ---------------- */
   const handleCreateCategory = () => {
+    if (newCategoryError) return;
     const trimmed = newCatName.trim();
-    if (!trimmed) {
-      toast.add({ title: "Please enter a category name", type: "error" });
-      return;
-    }
     const key = `custom_${Date.now()}`;
     const statusLabel = formatReportDeliveryStatus(newCatStatus);
     const newCard = {
@@ -410,6 +495,9 @@ export default function CampaignCategoryCards({ campaign }) {
       }));
     }
     setCustomCards((prev) => prev.filter((c) => c.key !== catKey));
+    setCardReasons((prev) => prev && Object.hasOwn(prev, catKey)
+      ? Object.fromEntries(Object.entries(prev).filter(([key]) => key !== catKey))
+      : prev);
     toast.add({
       title: `Removed "${catLabel}"`,
       description: "Any numbers were returned to Delivered.",
@@ -446,6 +534,7 @@ export default function CampaignCategoryCards({ campaign }) {
       // Build a reverse map from phoneNumber -> { cardKey, cardLabel, billingAction, status }
       const phoneToCardMap = new Map();
       const cardDefaults = new Map();
+      const assignedOutsideDuplicates = new Set();
       for (const card of allCards) {
         const { billing, status, phoneNumbers } = cardStats[card.key];
         const cardInfo = {
@@ -457,6 +546,7 @@ export default function CampaignCategoryCards({ campaign }) {
         cardDefaults.set(card.key, cardInfo);
 
         for (const phone of phoneNumbers) {
+          if (card.key !== "duplicate") assignedOutsideDuplicates.add(phone);
           if (card.key === "duplicate" && phoneToCardMap.has(phone)) continue;
           phoneToCardMap.set(phone, cardInfo);
         }
@@ -472,6 +562,7 @@ export default function CampaignCategoryCards({ campaign }) {
       // Reconstruct final entries in the EXACT uploaded sequence
       const finalEntries = [];
       const accountedPhones = new Set();
+      const movedDuplicates = findMovedDuplicateRows(originalUploadedNumbers, assignedOutsideDuplicates, cardStats.duplicate.phoneNumbers);
 
       for (const item of originalUploadedNumbers) {
         const phone = item.phoneNumber;
@@ -488,6 +579,7 @@ export default function CampaignCategoryCards({ campaign }) {
           category: cardInfo.cardLabel,
           tabKey: cardInfo.cardKey,
           billingAction: cardInfo.billingAction,
+          ...(movedDuplicates.has(item.rowNumber) ? { duplicateCategoryOverride: true } : {}),
         });
       }
 
@@ -513,6 +605,35 @@ export default function CampaignCategoryCards({ campaign }) {
         billingAction: isCategorized ? duplicateCard?.billingAction : undefined,
       });
   }, [allCards, cardStats, isCategorized, originalUploadedNumbers]);
+  const handleCheckCategories = () => {
+    const primaryNumbers = allCards.flatMap((card) => card.key === "duplicate" ? [] : cardStats[card.key].phoneNumbers);
+    const tabs = new Map(currentEntries.map(({ rowNumber, tabKey }) => [rowNumber, tabKey]));
+    const rows = originalUploadedNumbers.map((row) => row.isDuplicate ? { ...row, initialTab: tabs.get(row.rowNumber) } : row);
+    setMissingRows(findUnassignedReportRows(rows, primaryNumbers, cardStats.duplicate.phoneNumbers));
+  };
+
+  const duplicateMoves = useMemo(() => {
+    const savedOverrides = new Map();
+    for (const row of originalUploadedNumbers) {
+      if (row.duplicateCategoryOverride) savedOverrides.set(row.rowNumber, row.initialTab);
+    }
+    return currentEntries.filter((row) => row.duplicateCategoryOverride && savedOverrides.get(row.rowNumber) !== row.tabKey);
+  }, [currentEntries, originalUploadedNumbers]);
+  const categoriesWithIneligibleRefunds = useMemo(() => {
+    const categories = new Set();
+    if (isCategorized) {
+      for (const row of currentEntries) {
+        if (row.billingAction === "refund" && row.rowNumber > originalReportRowCount) categories.add(row.tabKey);
+      }
+    }
+    return categories;
+  }, [currentEntries, isCategorized, originalReportRowCount]);
+  const firstInvalidCard = allCards.find((card) => cardStats[card.key].errorCount > 0 || categoriesWithIneligibleRefunds.has(card.key));
+  const validateCategoryBoxes = () => {
+    if (!firstInvalidCard) return true;
+    document.getElementById(`numbers-${firstInvalidCard.key}`)?.focus();
+    return false;
+  };
   const creditPlan = useMemo(() => reportCreditPlan(campaign, currentEntries), [campaign, currentEntries]);
 
   const handleDownloadExcel = async () => {
@@ -520,6 +641,7 @@ export default function CampaignCategoryCards({ campaign }) {
     try {
       const response = await api.post(`/campaigns/${campaign._id}/recipient-report/export`, {
         entries: currentEntries, spreadsheetColumns: campaign.spreadsheetColumns, excelColumns,
+        recipientCategoryReasons: cardReasons,
         originalEntries: originalUploadedNumbers.map(({ rowNumber, phoneNumber }) => ({ rowNumber, phoneNumber })),
         cards: allCards.map((card) => {
           const billingAction = cardBillings[card.key] || card.defaultBilling || "keep";
@@ -556,6 +678,7 @@ export default function CampaignCategoryCards({ campaign }) {
         entries: currentEntries,
         customTabs: customCards,
         recipientCategoryLabels: cardLabels,
+        recipientCategoryReasons: cardReasons,
         maskReportNumbers: maskNumbers,
         saveMode,
         spreadsheetRevision: savedRevision,
@@ -563,10 +686,11 @@ export default function CampaignCategoryCards({ campaign }) {
         excelColumns,
         status: saveMode === "publish" ? "completed" : undefined,
       });
+      window.clearTimeout(draftSaveTimer.current);
+      draftStorageQueue.current = draftStorageQueue.current.then(() => removeCampaignDraft(draftKey)).catch(() => {});
+      await draftStorageQueue.current;
       setSavedRevision(response.data.data.spreadsheetRevision);
       setServerSnapshot(currentSnapshot);
-      window.clearTimeout(draftSaveTimer.current);
-      removeCampaignDraft(draftKey).catch(() => {});
 
       if (saveMode === "publish") {
         toast.add({
@@ -602,28 +726,62 @@ export default function CampaignCategoryCards({ campaign }) {
     }
   };
 
+  const runReportAction = (action) => {
+    if (action === "download") return handleDownloadExcel();
+    return handleSave("draft", action === "review");
+  };
+  const requestReportAction = (action) => {
+    if (!validateCategoryBoxes()) return;
+    if (duplicateMoves.length) {
+      setPendingReportAction(action);
+      return;
+    }
+    runReportAction(action);
+  };
+  const confirmDuplicateMoves = () => {
+    const action = pendingReportAction;
+    setPendingReportAction(null);
+    if (action && validateCategoryBoxes()) runReportAction(action);
+  };
+  const singleMove = duplicateMoves.length === 1 ? duplicateMoves[0] : null;
+  const moveDestination = singleMove && allCards.find((card) => card.key === singleMove.tabKey)?.title;
+  const movedRefundCount = duplicateMoves.filter((row) => row.billingAction === "refund").length;
+
   return (
-    <form data-tour="report-editor" id="campaign-recipient-report" className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!isSaving && !isStarting) handleSave("draft", true); }}>
+    <form data-tour="report-editor" id="campaign-recipient-report" className="space-y-4" onSubmit={(event) => { event.preventDefault(); if (!isSaving && !isStarting && !pendingReportAction) requestReportAction("review"); }}>
       <section data-tour="report-editor-actions" className="overflow-hidden rounded-xl border border-border bg-card" aria-label="Report controls">
-        <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 px-4 py-3">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
             <h2 className="text-sm font-semibold text-foreground">Recipient report</h2>
             <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground select-none"><span>{maskNumbers ? "Encrypted numbers" : "Decrypted numbers"}</span><input type="checkbox" role="switch" checked={maskNumbers} disabled={isSaving} onChange={(event) => setMaskNumbers(event.target.checked)} title="Show numbers as 9198XXXXXX10 or 98XXXXXX10 in the campaign creator's report" className="portal-toggle !mt-0" /></label>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <ExcelColumnsDialog columns={campaign.spreadsheetColumns?.length ? campaign.spreadsheetColumns : BASE_COLUMNS} value={excelColumns} onChange={setExcelColumns} disabled={isSaving || isStarting} />
-            <Button type="button" variant="outline" size="sm" onClick={handleDownloadExcel} disabled={isDownloading || isSaving || isStarting || originalUploadedNumbers.length === 0}>{isDownloading ? <Loader2 className="size-3.5 animate-spin" /> : <Download className="size-3.5" />} Download Excel</Button>
-            <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory} disabled={isSaving}><Plus className="size-3.5" /> Add category</Button>
+            <ExcelColumnsDialog
+              columns={campaign.spreadsheetColumns?.length ? campaign.spreadsheetColumns : BASE_COLUMNS}
+              value={excelColumns}
+              onChange={setExcelColumns}
+              disabled={isSaving || isStarting}
+              onDownload={() => requestReportAction("download")}
+              isDownloading={isDownloading}
+              downloadDisabled={originalUploadedNumbers.length === 0}
+            />
             {campaign.status === "pending" && <Button type="button" variant="outline" size="sm" onClick={handleStartCampaign} disabled={isStarting || isSaving}>{isStarting ? <Loader2 className="size-3.5 animate-spin" /> : <Play className="size-3.5" />} Start campaign</Button>}
-            <Button type="button" variant="outline" size="sm" onClick={() => handleSave("draft")} disabled={isSaving || isStarting}>{isSaving ? <Loader2 className="size-3.5 animate-spin" /> : <FileSpreadsheet className="size-3.5" />} Save draft</Button>
-            <Button type="button" size="sm" onClick={() => handleSave("draft", true)} disabled={isSaving || isStarting || originalUploadedNumbers.length === 0}><CheckCircle2 className="size-3.5" /> {published(campaign) ? "Update & review report" : "Save & review report"}</Button>
+          </div>
+          <div className="ml-auto flex w-full flex-wrap items-center justify-end gap-2 sm:w-auto">
+            {hasLocalEdits && <span role="status" className="mr-auto text-xs text-muted-foreground sm:mr-1">Unsaved changes</span>}
+            <Button type="button" variant="ghost" size="sm" onClick={handleReset} disabled={!draftReady || !hasLocalEdits || isSaving || isStarting}><RotateCcw className="size-3.5" /> Reset to saved</Button>
+            <Button type="button" variant="outline" size="sm" onClick={() => requestReportAction("draft")} disabled={isSaving || isStarting}>{isSaving ? <Loader2 className="size-3.5 animate-spin" /> : <FileSpreadsheet className="size-3.5" />} Save draft</Button>
+            <Button type="button" size="sm" onClick={() => requestReportAction("review")} disabled={isSaving || isStarting || originalUploadedNumbers.length === 0} className="w-full sm:w-auto"><CheckCircle2 className="size-3.5" /> {published(campaign) ? "Update & review report" : "Save & review report"}</Button>
           </div>
         </div>
+        {firstInvalidCard && (
+          <p role="status" className="px-4 pb-3 text-xs text-destructive">
+            Fix the highlighted categories before saving or downloading.
+          </p>
+        )}
         <div data-tour="report-editor-summary" className="border-t border-border bg-muted/15 p-3">
           <OverviewMetricCards columns={3} className="overview-metrics-compact" label="Report editor summary" items={[
             { label: "Audience", value: originalUploadedNumbers.length, caption: "Submitted recipients", icon: Users, accent: true },
-            { label: "Charged", value: creditPlan.chargedAmount, caption: "Credits", icon: Wallet },
-            { label: "Refund", value: creditPlan.refundAmount, caption: "Credits", icon: RotateCcw },
+            { label: "Charged", value: creditPlan.chargedAmount, caption: creditCaption(creditPlan.buttonBreakdown?.charged), icon: Wallet },
+            { label: "Refund", value: creditPlan.refundAmount, caption: creditCaption(creditPlan.buttonBreakdown?.refund), icon: RotateCcw },
           ]} />
         </div>
       </section>
@@ -636,25 +794,54 @@ export default function CampaignCategoryCards({ campaign }) {
       } />
 
       <div data-tour="report-categories" className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <div className="col-span-full flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-foreground">Recipient categories</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <Dialog onOpenChange={(open) => { if (open) handleCheckCategories(); }}>
+              <DialogTrigger render={<Button type="button" variant="ghost" size="sm" disabled={!draftReady || isSaving || originalUploadedNumbers.length === 0} />}>
+                <ListChecks className="size-3.5" /> Check categories
+              </DialogTrigger>
+              <DialogContent showCloseButton={false} className="gap-5 rounded-2xl p-5 sm:max-w-md">
+                <DialogHeader className="gap-2 pr-6">
+                  <DialogTitle>{missingRows.length ? "Missing numbers" : "All numbers are categorized"}</DialogTitle>
+                  <DialogDescription>
+                    {missingRows.length
+                      ? `${number(missingRows.length)} of ${number(originalUploadedNumbers.length)} rows from the original upload need a category.`
+                      : "Every row from the original upload is assigned to a category."}
+                  </DialogDescription>
+                </DialogHeader>
+                {missingRows.length > 0 && (
+                  <textarea
+                    readOnly rows={Math.min(missingRows.length, 8)} spellCheck={false}
+                    aria-label="Missing original upload rows and phone numbers"
+                    value={missingRows.map(({ rowNumber, phoneNumber }) => `Row ${rowNumber} · ${phoneNumber}`).join("\n")}
+                    className="w-full resize-none rounded-lg border border-input bg-muted/20 px-3 py-2 font-mono text-xs leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring/30"
+                  />
+                )}
+                <DialogFooter showCloseButton className="-m-5 mt-0 rounded-b-2xl p-4" />
+              </DialogContent>
+            </Dialog>
+            <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory} disabled={isSaving}><Plus className="size-3.5" /> Add category</Button>
+          </div>
+        </div>
         {allCards.map((card) => {
-          const stat = cardStats[card.key] || {
-            count: 0,
-            billing: card.defaultBilling || "keep",
-            status: card.defaultStatus || "delivered",
-          };
+          const stat = cardStats[card.key];
           const isRefund = stat.billing === "refund";
           const statusColor = DELIVERY_STATUS_DETAILS[stat.status]?.color;
           const text = cardTexts[card.key] || "";
           const isCustom = card.key.startsWith("custom_");
-          const title = cardLabels[card.key] || { delivered: "Delivered / valid", duplicate: "Duplicates", wrong: "Wrong numbers", non_whatsapp: "Not on WhatsApp" }[card.key] || card.label;
+          const { title } = card;
+          const fieldId = `numbers-${card.key}`;
+          const hasIneligibleRefunds = categoriesWithIneligibleRefunds.has(card.key);
+          const hasErrors = stat.errorCount > 0 || hasIneligibleRefunds;
           return <section key={card.key} className="overflow-hidden rounded-xl border border-border bg-card">
             <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2"><Button type="button" variant="ghost" size="icon-xs" disabled={isSaving} aria-label={"Rename " + title} title="Rename category" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={() => { setRenameCard(card.key); setRenameValue(title); }}><Pencil className="size-3" /></Button><h3 className="text-sm font-medium text-foreground" title={card.description}>{title}</h3><span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">{number(stat.count)}</span></div>
+              <div className="flex min-w-0 items-center gap-2"><Button type="button" variant="ghost" size="icon-xs" disabled={isSaving} aria-label={"Rename " + title} title="Rename category" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={() => { setRenameCard(card.key); setRenameValue(title); }}><Pencil className="size-3" /></Button><h3 className="text-sm font-medium text-foreground" title={card.description}>{title}</h3><span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">{number(stat.phoneNumbers.length)}</span></div>
               <div className="flex items-center gap-1"><Button type="button" variant="ghost" size="xs" onClick={() => handleCopyText(card.key, text, card.label)} disabled={!text.trim()} aria-label={"Copy " + title + " for Excel"}>{copiedCard === card.key ? <Check className="size-3" /> : <Copy className="size-3" />}{copiedCard === card.key ? "Copied" : "Copy"}</Button>{isCustom && <Button type="button" variant="ghost" size="icon-xs" onClick={() => handleDeleteCategory(card.key, card.label)} disabled={isSaving} aria-label={"Delete " + title} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></Button>}</div>
             </div>
             <div className="space-y-3 p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor={"numbers-" + card.key} className="text-[11px] text-muted-foreground">Phone numbers</label>
+                <label htmlFor={fieldId} className="text-[11px] text-muted-foreground">Phone numbers<span className="sr-only"> for {title}</span></label>
                 <div className="flex flex-wrap items-center gap-2">
                   <Select
                     value={stat.status}
@@ -700,11 +887,45 @@ export default function CampaignCategoryCards({ campaign }) {
                   </Select>
                 </div>
               </div>
-              <textarea data-slot="textarea" id={"numbers-" + card.key} rows={5} value={text} onChange={(event) => handleCardTextChange(card.key, event.target.value)} disabled={isSaving} spellCheck={false} autoCorrect="off" autoCapitalize="none" placeholder="Type or paste numbers, one per line" className="block h-36 min-h-28 max-h-64 w-full resize-y overflow-y-auto rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs leading-6 text-foreground outline-none transition-colors placeholder:font-sans placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-60" />
+              <textarea
+                data-slot="textarea" id={fieldId} rows={5} value={text}
+                onChange={(event) => handleCardTextChange(card.key, event.target.value)}
+                disabled={isSaving} spellCheck={false} autoCorrect="off" autoCapitalize="none" inputMode="numeric"
+                placeholder="Enter one number per line, 10 to 12 digits each"
+                aria-invalid={hasErrors || undefined}
+                aria-describedby={hasErrors ? `${fieldId}-errors` : undefined}
+                className="block h-36 min-h-28 max-h-64 w-full resize-y overflow-y-auto rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs leading-6 text-foreground outline-none transition-colors placeholder:font-sans placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-60 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/20"
+              />
+              {hasErrors && (
+                <div id={`${fieldId}-errors`} className="space-y-1 text-xs text-destructive">
+                  {hasIneligibleRefunds && <p>Set this category to Charged to keep rows added after upload.</p>}
+                  {stat.errors.length > 0 && <ul className="space-y-1">
+                    {stat.errors.map(({ lineNumber, message }) => <li key={lineNumber}>Line {lineNumber} · {message}</li>)}
+                  </ul>}
+                  {stat.errorCount > stat.errors.length && <p>{number(stat.errorCount - stat.errors.length)} more invalid lines.</p>}
+                </div>
+              )}
             </div>
           </section>;
         })}
       </div>
+
+      <AlertDialog open={Boolean(pendingReportAction)} onOpenChange={(open) => { if (!open) setPendingReportAction(null); }}>
+        <AlertDialogContent initialFocus={goBackRef}>
+          <AlertDialogHeader>
+            <AlertDialogTitle>{singleMove ? "Move this duplicate row?" : `Move ${number(duplicateMoves.length)} duplicate rows?`}</AlertDialogTitle>
+            <AlertDialogDescription>
+              {singleMove
+                ? `This number was uploaded more than once. The extra row will move to ${moveDestination} and be marked ${movedRefundCount ? "Refunded" : "Charged"}.`
+                : `These numbers were uploaded more than once. The extra rows will use their new categories’ delivery status. ${number(duplicateMoves.length - movedRefundCount)} will be marked Charged and ${number(movedRefundCount)} Refunded.`}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel ref={goBackRef} type="button">Go back</AlertDialogCancel>
+            <AlertDialogAction type="button" onClick={confirmDuplicateMoves}>Move and {pendingReportAction === "download" ? "download" : "save"}</AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <Dialog open={Boolean(renameCard)} onOpenChange={(open) => !open && setRenameCard(null)}>
         <DialogContent className="gap-5 rounded-2xl p-5 sm:max-w-sm">
@@ -714,11 +935,23 @@ export default function CampaignCategoryCards({ campaign }) {
           </DialogHeader>
           <div className="space-y-2">
             <label htmlFor="category-name" className="block text-xs font-medium text-foreground">Category name</label>
-            <Input id="category-name" className="h-10 rounded-lg bg-background px-3 focus-visible:ring-2 focus-visible:ring-ring/20" value={renameValue} onChange={(event) => setRenameValue(event.target.value)} maxLength={80} onKeyDown={(event) => { if (event.key === "Enter") handleRenameCard(); }} />
+            <Input
+              id="category-name" className="h-10 rounded-lg bg-background px-3 focus-visible:ring-2 focus-visible:ring-ring/20"
+              value={renameValue} onChange={(event) => setRenameValue(event.target.value)}
+              aria-invalid={Boolean(renameError)} aria-describedby={renameError ? "category-name-error" : undefined}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && !event.nativeEvent.isComposing) {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  handleRenameCard();
+                }
+              }}
+            />
+            {renameError && <p id="category-name-error" className="text-xs text-destructive">{renameError}</p>}
           </div>
           <DialogFooter className="m-0 flex-row justify-end rounded-none border-0 bg-transparent p-0">
             <Button type="button" size="sm" variant="ghost" onClick={() => setRenameCard(null)}>Cancel</Button>
-            <Button type="button" size="sm" disabled={!renameValue.trim()} onClick={handleRenameCard}>Apply name</Button>
+            <Button type="button" size="sm" disabled={Boolean(renameError)} onClick={handleRenameCard}>Apply name</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
@@ -742,7 +975,8 @@ export default function CampaignCategoryCards({ campaign }) {
               <Input
                 id="new-category-name"
                 placeholder="e.g. Server timeout"
-                aria-describedby="new-category-name-hint"
+                aria-invalid={Boolean(newCatName && newCategoryError)}
+                aria-describedby={newCatName && newCategoryError ? "new-category-name-error" : undefined}
                 autoComplete="off"
                 value={newCatName}
                 onChange={(e) => setNewCatName(e.target.value)}
@@ -750,14 +984,12 @@ export default function CampaignCategoryCards({ campaign }) {
                   if (event.key === "Enter" && !event.nativeEvent.isComposing) {
                     event.preventDefault();
                     event.stopPropagation();
-                    if (newCatName.trim()) handleCreateCategory();
+                    handleCreateCategory();
                   }
                 }}
                 className="h-11 rounded-lg bg-background px-3 focus-visible:ring-2 focus-visible:ring-ring/20"
               />
-              <p id="new-category-name-hint" className="text-xs leading-5 text-muted-foreground">
-                Use a short, descriptive name for your report.
-              </p>
+              {newCatName && newCategoryError && <p id="new-category-name-error" className="text-xs text-destructive">{newCategoryError}</p>}
             </div>
 
             <fieldset>
@@ -845,7 +1077,7 @@ export default function CampaignCategoryCards({ campaign }) {
             <Button type="button" variant="outline" className="h-10 px-4" onClick={() => setCreateCategoryModalOpen(false)}>
               Cancel
             </Button>
-            <Button type="button" className="h-10 gap-2 px-4" onClick={handleCreateCategory} disabled={!newCatName.trim()}>
+            <Button type="button" className="h-10 gap-2 px-4" onClick={handleCreateCategory} disabled={Boolean(newCategoryError)}>
               <Plus className="size-4" aria-hidden="true" />
               Create category
             </Button>

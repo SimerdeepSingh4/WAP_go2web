@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { campaignEstimate, parseRecipients, splitRecipientInput, recipientEditError } from "./submission.js";
-import { recipientMarkTokens, recipientNumberFlags } from "./recipientInputAudit.js";
+import { encodeRecipientSources, recipientMarkMap, recipientMarkTokens, restoreRecipientRows, updateRecipientMarks } from "./recipientInputAudit.js";
+import { filterCampaignContacts } from "../components/detail/campaignRecipients.utils.js";
 
 test("review charges one Campaign Credit per row and checks the category balance", () => {
   assert.deepEqual(campaignEstimate({ role: "User", ratePerMsg: 2.5, balance: 100, availableCredits: 4, recipients: 5 }), { rate: 1, cost: 5, remaining: -1, insufficient: true, available: 4 });
@@ -57,7 +58,46 @@ test("recipient audit positions match submitted rows after blank lines and inval
   const rows = recipientMarkTokens(raw);
   assert.deepEqual(rows.map(row => row.value), splitRecipientInput(raw));
   for (const row of rows) assert.equal(raw.slice(row.start, row.end), row.value);
-  assert.deepEqual(recipientNumberFlags(rows.map(row => ({ ...row, source: 'manual' }))), [[1, 1], [2, 1], [3, 1]]);
+  assert.equal(encodeRecipientSources(rows.map(row => ({ ...row, source: 'manual' }))), "111");
+});
+
+test("tracks typed, pasted, edited and imported rows through draft restoration", () => {
+  const typed = "919876543210";
+  const pasted = `${typed}\n919876543211\n919876543212`;
+  const edited = `${typed}\n919876543213\n919876543212`;
+  const imported = `${edited}\n919876543214`;
+  let state = updateRecipientMarks({ text: "", rows: [] }, typed);
+  state = updateRecipientMarks(state, pasted, "pasted", { start: typed.length, end: typed.length });
+  state = updateRecipientMarks(state, edited);
+  state = updateRecipientMarks(state, imported, "imported", { start: edited.length, end: edited.length });
+
+  const recipientSources = encodeRecipientSources(state.rows);
+  assert.equal(recipientSources, "1234");
+  assert.deepEqual(restoreRecipientRows(imported, { recipientSources }), state.rows);
+});
+
+test("legacy unmarked rows keep an unknown source even when the campaign included a paste", () => {
+  const text = "919876543210\n919876543211\n919876543212";
+  const saved = { hasPasted: true, numberFlags: [[2, 1], [3, 2]] };
+  const rows = restoreRecipientRows(text, saved);
+
+  assert.equal(encodeRecipientSources(rows), "012");
+  assert.deepEqual([...recipientMarkMap(saved)], [[2, 1], [3, 2]]);
+});
+
+test("filters by the original row position, including duplicate numbers, and combines with search", () => {
+  const contacts = [
+    { rowNumber: 1, phoneNumber: "919876543210" },
+    { rowNumber: 2, phoneNumber: "919876543210" },
+    { rowNumber: 3, phoneNumber: "919876543211" },
+    { rowNumber: 4, phoneNumber: "919876543212" },
+  ];
+  const filters = { search: "", focusedPhone: "", numberMarks: recipientMarkMap({ recipientSources: "1303" }) };
+
+  assert.deepEqual(filterCampaignContacts(contacts, { ...filters, entrySource: "3" }), [contacts[1], contacts[3]]);
+  assert.deepEqual(filterCampaignContacts(contacts, { ...filters, search: " 3210 ", entrySource: "3" }), [contacts[1]]);
+  assert.deepEqual(filterCampaignContacts(contacts, { ...filters, entrySource: "0" }), [contacts[2]]);
+  assert.deepEqual(filterCampaignContacts(contacts, { ...filters, entrySource: "0", focusedPhone: "919876543210" }), contacts.slice(0, 2));
 });
 
 test("editing allows partial digits and prefix correction but rejects non-digits and a thirteenth digit", () => {

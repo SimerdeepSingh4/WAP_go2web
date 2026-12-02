@@ -323,10 +323,11 @@ export default function CampaignReportPage() {
   }
 
   const isReportPublished = Boolean(campaign?.publishedSpreadsheet?.publishedAt);
-  const hasExcelDraft = isAdmin && isReportPublished && campaign.status !== "failed" && campaign.publishedSpreadsheet.status !== "failed"
-    && JSON.stringify(campaign.excelColumns ?? null) !== JSON.stringify(campaign.publishedSpreadsheet.excelColumns ?? null);
+  const hasUnpublishedEdits = isAdmin && isReportPublished && campaign.status !== "failed" && campaign.publishedSpreadsheet.status !== "failed"
+    && (campaign.spreadsheetRevision > (campaign.publishedSpreadsheet.spreadsheetRevision ?? campaign.spreadsheetRevision)
+      || JSON.stringify(campaign.excelColumns ?? null) !== JSON.stringify(campaign.publishedSpreadsheet.excelColumns ?? null));
 
-  if (isReportPublished && !hasExcelDraft) {
+  if (isReportPublished && !hasUnpublishedEdits) {
     return campaign.publishedSpreadsheet.status === "failed" || campaign.status === "failed" ? (
       <FailedCampaignReport campaign={campaign} base={base} isAdmin={isAdmin} />
     ) : (
@@ -334,7 +335,7 @@ export default function CampaignReportPage() {
     );
   }
 
-  if (isAdmin) return <AdminCampaignReportEditor key={campaign._id} campaign={campaign} base={base} onRefresh={refetch} isRefreshing={isFetching} canRepublish={hasExcelDraft} />;
+  if (isAdmin) return <AdminCampaignReportEditor key={campaign._id} campaign={campaign} base={base} onRefresh={refetch} isRefreshing={isFetching} canRepublish={hasUnpublishedEdits} />;
 
   return (
     <PendingCampaignReport

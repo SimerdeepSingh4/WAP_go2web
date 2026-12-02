@@ -11,6 +11,11 @@ export function sanitizeRecipientInputAudit(input, recipients, submittedBy) {
     if (activity.hasPasted !== (activity.pasteCount > 0) || activity.wasModifiedAfterPaste && !activity.hasPasted || activity.suspiciousOverwrite && (!activity.wasModifiedAfterPaste || activity.pasteCount < 2)) throw badAudit();
     const minimumLength = recipients.reduce((total, row) => total + String(typeof row === "string" ? row : row?.phoneNumber || "").length, Math.max(0, recipients.length - 1));
     if (activity.finalTextLength < minimumLength) throw badAudit();
+    const { recipientSources } = activity;
+    if (recipientSources !== undefined && (
+        typeof recipientSources !== "string" || recipientSources.length !== recipients.length || /[^0-4]/.test(recipientSources)
+        || (!activity.hasPasted && recipientSources.includes("3"))
+    )) throw badAudit();
     const numberFlags = activity.numberFlags ?? [];
     if (!Array.isArray(numberFlags) || numberFlags.length > recipients.length) throw badAudit();
     const seen = new Set();
@@ -20,5 +25,6 @@ export function sanitizeRecipientInputAudit(input, recipients, submittedBy) {
     }
     return { version: 2, collectionMethod: "browser_tripwire", submittedBy, recordedAt: new Date(),
         hasPasted: activity.hasPasted, pasteCount: activity.pasteCount, wasModifiedAfterPaste: activity.wasModifiedAfterPaste,
-        suspiciousOverwrite: activity.suspiciousOverwrite, finalTextLength: activity.finalTextLength, numberFlags: numberFlags.map(([position, mark]) => [position, mark]) };
+        suspiciousOverwrite: activity.suspiciousOverwrite, finalTextLength: activity.finalTextLength,
+        ...(recipientSources === undefined ? { numberFlags: numberFlags.map(([position, mark]) => [position, mark]) } : { recipientSources }) };
 }

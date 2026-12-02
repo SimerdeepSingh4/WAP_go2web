@@ -1,11 +1,16 @@
 import "./recipient-number-highlight.css";
 
-export function recipientMarkMap(activity) {
-  if (activity?.numberFlags) return new Map(activity.numberFlags);
-  return new Map((activity?.rows || []).flatMap(row => row.source === "edited" ? [[row.position, 2]] : row.source === "manual" ? [[row.position, 1]] : []));
-}
+export { recipientMarkMap } from "../../lib/recipientInputAudit";
+
+const HIGHLIGHTS = {
+  1: { label: "Manual input", description: "This number was typed by hand." },
+  2: { label: "Edited input", description: "This number was edited by hand. The marker is retained if the edited number is pasted again." },
+  3: { label: "Pasted", description: "This number was pasted from the clipboard." },
+  4: { label: "Imported", description: "This number was imported from a file." },
+};
 
 export default function RecipientNumberHighlight({ mark }) {
-  if (mark !== 1 && mark !== 2) return null;
-  return <span className="recipient-number-marker" data-input-risk={mark} title={mark === 2 ? "This number was edited after paste or import. The marker is retained if the edited number is pasted again." : "This number was manually entered."}>{mark === 2 ? "Edited input" : "Manual input"}</span>;
+  const highlight = HIGHLIGHTS[mark];
+  if (!highlight) return null;
+  return <span className="recipient-number-marker" data-input-risk={mark <= 2 ? mark : undefined} title={highlight.description}>{highlight.label}</span>;
 }

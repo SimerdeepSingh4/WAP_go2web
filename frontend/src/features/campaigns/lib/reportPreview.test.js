@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BASE_COLUMNS, maskReportPhoneNumber } from "../../../../../shared/campaignSpreadsheet.js";
-import { buildCampaignReportPreview } from "./reportPreview.js";
+import { buildCampaignReportPreview, reportCreditPlan, summarizeReportOutcomes } from "./reportPreview.js";
 import { normalizeDuplicateRows } from "../../../../../shared/campaignSpreadsheet.js";
 
 test("duplicates refer to the first permanent index, preserving row order and manual notes on repeated saves", () => {
@@ -30,6 +30,48 @@ test("duplicate rows keep Sent and Congestion when reloaded for a report", () =>
     assert.equal(normalizeDuplicateRows(categorized)[1].status, status);
     assert.equal(categorized[1].billingAction, "refund");
   }
+});
+
+test("an approved duplicate move keeps its row, category, status and credit setting in review", () => {
+  const phoneNumber = "919876543210";
+  const entries = [
+    { rowNumber: 1, phoneNumber, tabKey: "delivered", billingAction: "keep", status: "delivered" },
+    { rowNumber: 2, phoneNumber, tabKey: "delivered", billingAction: "keep", status: "delivered", duplicateCategoryOverride: true },
+    { rowNumber: 3, phoneNumber, tabKey: "delivered", billingAction: "keep", status: "delivered" },
+  ];
+  const normalized = normalizeDuplicateRows(entries);
+  assert.deepEqual(normalizeDuplicateRows(normalized), normalized);
+  assert.equal(normalized[1].notes, "Already listed in row 1.");
+
+  for (const category of [undefined, "CAMPAIGN"]) {
+    const review = buildCampaignReportPreview({ category, recipientEntries: normalized });
+    const rows = review.publishedSpreadsheet.rows;
+    assert.deepEqual(rows.map((row) => row.rowNumber), [1, 2, 3]);
+    assert.deepEqual(rows.map((row) => [row.tabKey, row.status, row.billingAction]), [
+      ["delivered", "delivered", "keep"],
+      ["delivered", "delivered", "keep"],
+      ["duplicate", "failed", "refund"],
+    ]);
+  }
+});
+
+test("review groups changed delivery, credit and reason outcomes by permanent row number", () => {
+  const campaign = {
+    category: "CAMPAIGN",
+    recipientCategoryReasons: { wrong: { failed: "Customer opted out" } },
+    recipientEntries: [
+      { rowNumber: 1, tabKey: "wrong", status: "sent", category: "Wrong Numbers", billingAction: "keep" },
+      { rowNumber: 2, tabKey: "wrong", status: "sent", category: "Wrong Numbers", billingAction: "keep" },
+      { rowNumber: 3, tabKey: "wrong", status: "failed", category: "Wrong Numbers", billingAction: "refund" },
+      { rowNumber: 4, status: "delivered", billingAction: "keep" },
+    ],
+  };
+  const { rows } = buildCampaignReportPreview(campaign).publishedSpreadsheet;
+  const previouslyPublished = campaign.recipientEntries.map((row) => row.rowNumber <= 2 ? { ...row, status: "failed", billingAction: "refund" } : row);
+  assert.deepEqual(summarizeReportOutcomes(rows, previouslyPublished), [
+    { count: 2, status: "Sent", credit: "Charged", reason: "" },
+    { count: 1, status: "Failed", credit: "Refunded", reason: "Customer opted out" },
+  ]);
 });
 
 test("review uses saved campaign rows, names, formulas and notes instead of an older publication", () => {
@@ -100,7 +142,32 @@ test("a button campaign preview rounds up the retained charge using the original
     })),
   }).publishedSpreadsheet.summary;
   assert.equal(summary.creditsRefunded, 35);
-  assert.deepEqual(summary.creditPlan, { refundCount: 26, refundAmount: 35, chargedAmount: 99 });
+  assert.deepEqual(summary.creditPlan, {
+    refundCount: 26,
+    refundAmount: 35,
+    chargedAmount: 99,
+    buttonBreakdown: {
+      charged: { base: 74, button: 25 },
+      refund: { base: 26, button: 9 },
+    },
+  });
+});
+
+test("button credit captions use the rounded surcharge on the original billed rows", () => {
+  const campaign = {
+    category: "CAMPAIGN",
+    creditsDeducted: 2580,
+    campaignCreditCharge: { submittedRowCount: 2322, buttonPricing: { regularRateInr: "0.90", buttonRatePaisa: 100 } },
+  };
+  const entries = Array.from({ length: 2323 }, (_, index) => ({ billingAction: index < 107 ? "refund" : "keep" }));
+  const plan = reportCreditPlan(campaign, entries);
+
+  assert.equal(plan.chargedAmount, 2462);
+  assert.equal(plan.refundAmount, 118);
+  assert.deepEqual(plan.buttonBreakdown, {
+    charged: { base: 2215, button: 247 },
+    refund: { base: 107, button: 11 },
+  });
 });
 
 test("maskReportPhoneNumber shows 4 prefix digits for 12-digit 91 numbers, 2 otherwise, keeping last 2 digits", () => {

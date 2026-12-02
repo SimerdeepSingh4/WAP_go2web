@@ -1,13 +1,15 @@
 export const REPORT_ROW_COLUMN_LABEL = "Row No.";
 export const MAX_EXCEL_COLUMNS = 50;
 export const REPORT_DELIVERY_STATUSES = Object.freeze(["delivered", "sent", "congestion", "failed"]);
+export const REPORT_REASON_STATUSES = Object.freeze(["sent", "failed", "congestion"]);
+export const MAX_REPORT_REASON_LENGTH = 160;
 
 const EXCEL_ROW_COLUMN_ID = "row:number";
 
 export const BASE_COLUMNS = [
   { id: "phoneNumber", label: "Recipient Number", letter: "A", field: "phoneNumber", width: 190 },
   { id: "status", label: "Delivery Status", letter: "B", field: "status", width: 150 },
-  { id: "category", label: "Failure Reason", letter: "C", field: "category", width: 170 },
+  { id: "category", label: "Delivery Reason", letter: "C", field: "category", width: 170 },
   { id: "billingAction", label: "Credit Status", letter: "D", field: "billingAction", width: 150 },
   { id: "notes", label: "Notes", letter: "E", field: "notes", width: 220 },
 ];
@@ -16,13 +18,13 @@ const REPORT_COLUMN_LABELS = Object.freeze(
   Object.fromEntries(BASE_COLUMNS.map((column) => [column.field, column.label]))
 );
 
-const NO_FAILURE_REASON = "\u2014";
+export const NO_REPORT_REASON = "\u2014";
 const FAILURE_REASON_ALIASES = new Map([
-  ["-", NO_FAILURE_REASON],
-  ["delivered", NO_FAILURE_REASON],
-  ["delivered / valid", NO_FAILURE_REASON],
-  ["delivered / valid numbers", NO_FAILURE_REASON],
-  ["successful / delivered", NO_FAILURE_REASON],
+  ["-", NO_REPORT_REASON],
+  ["delivered", NO_REPORT_REASON],
+  ["delivered / valid", NO_REPORT_REASON],
+  ["delivered / valid numbers", NO_REPORT_REASON],
+  ["successful / delivered", NO_REPORT_REASON],
   ["wrong numbers", "Invalid Number"],
   ["wrong number", "Invalid Number"],
   ["invalid number", "Invalid Number"],
@@ -46,12 +48,30 @@ export function formatReportDeliveryStatus(value) {
   return normalized.replace(/_/g, " ").replace(/\b\w/g, (ch) => ch.toUpperCase());
 }
 
-/** Format a failure reason (category) cell for report display and export. */
-export function formatReportFailureReason(value, row) {
+/** Format the delivery reason, including category labels on older failed reports. */
+export function formatReportReason(value, row) {
   const rowStatus = String(row?.values?.status || row?.status || "").trim().toLowerCase();
-  if (["delivered", "read"].includes(rowStatus)) return NO_FAILURE_REASON;
-  const raw = String(value ?? "").trim();
-  return FAILURE_REASON_ALIASES.get(raw.toLowerCase()) || raw || NO_FAILURE_REASON;
+  if (!REPORT_REASON_STATUSES.includes(rowStatus) && rowStatus !== "not_sent" && rowStatus !== "not sent") return NO_REPORT_REASON;
+  if (typeof row?.deliveryReason === "string") return row.deliveryReason.trim() || NO_REPORT_REASON;
+  if (rowStatus === "sent") return NO_REPORT_REASON;
+  const raw = String(value ?? row?.category ?? "").trim();
+  return FAILURE_REASON_ALIASES.get(raw.toLowerCase()) || raw || NO_REPORT_REASON;
+}
+
+export function normalizeReportCategoryReasons(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("Invalid category delivery reasons.");
+  return Object.fromEntries(Object.entries(value).map(([key, reasons]) => {
+    if (!/^[a-zA-Z][a-zA-Z0-9_]{0,80}$/.test(key) || !reasons || typeof reasons !== "object" || Array.isArray(reasons)) {
+      throw new Error("Invalid category delivery reasons.");
+    }
+    const normalized = Object.fromEntries(Object.entries(reasons).map(([status, reason]) => {
+      if (!REPORT_REASON_STATUSES.includes(status) || typeof reason !== "string" || reason.trim().length > MAX_REPORT_REASON_LENGTH) {
+        throw new Error(`Use up to ${MAX_REPORT_REASON_LENGTH} characters for a delivery reason.`);
+      }
+      return [status, reason.trim()];
+    }));
+    return [key, normalized];
+  }));
 }
 
 /** Format a credit action (`keep` / `refund`) into `Charged` / `Refunded`. */
@@ -67,7 +87,7 @@ export function formatReportCreditStatus(value) {
 export function formatReportCellValue(column, value, row) {
   const field = column?.field || column?.id;
   if (field === "status") return formatReportDeliveryStatus(value || row?.status);
-  if (field === "category") return formatReportFailureReason(value, row);
+  if (field === "category") return formatReportReason(value, row);
   if (field === "billingAction") return formatReportCreditStatus(value || row?.billingAction);
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return value ?? "";
@@ -95,7 +115,8 @@ export function normalizeExcelColumns(layout, columns) {
     const isTextColumn = /^text:[a-zA-Z0-9-]{1,64}$/.test(id);
     if (!labels.has(id) && !isTextColumn) continue;
 
-    const label = String(item.label ?? "").trim().slice(0, 80) || labels.get(id);
+    const savedLabel = String(item.label ?? "").trim().slice(0, 80);
+    const label = (id === "category" && savedLabel === "Failure Reason" ? "" : savedLabel) || labels.get(id);
     if (!label) throw new Error("Enter a header for each custom Excel column.");
     const column = { id, label, hidden: item.hidden === true };
     if (isTextColumn) column.text = String(item.text ?? "").slice(0, 2000);
@@ -117,7 +138,7 @@ export function buildFormattedReportTable(sheet, layout = sheet?.excelColumns) {
     if (id === EXCEL_ROW_COLUMN_ID) return (row) => row?.rowNumber ?? "";
     if (text !== undefined) return () => text;
     const column = source.get(id);
-    return (row) => formatReportCellValue(column, row?.values?.[id] ?? "", row);
+    return (row) => formatReportCellValue(column, row?.values?.[id], row);
   });
   const formatRow = (row) => formatters.map((format) => format(row));
   return {
@@ -335,8 +356,13 @@ export function normalizeDuplicateRows(entries, duplicateDefaults = {}) {
     }
     const note = `Already listed in row ${previous}.`;
     const existingNotes = String(row.notes || "").replace(/Already listed in row \d+\./g, "").trim();
+    const notes = existingNotes ? `${existingNotes}\n${note}` : note;
+    if (row.duplicateCategoryOverride === true && row.tabKey && row.tabKey !== "duplicate") {
+      updates.set(row, { ...row, isDuplicate: true, notes });
+      continue;
+    }
     const savedStatus = row.tabKey === "duplicate" && REPORT_DELIVERY_STATUSES.includes(row.status) ? row.status : "failed";
-    updates.set(row, { ...row, tabKey: "duplicate", classification: "duplicate", category: duplicateCategory, status: duplicateStatus ?? savedStatus, billingAction: duplicateBilling, isDuplicate: true, notes: existingNotes ? `${existingNotes}\n${note}` : note });
+    updates.set(row, { ...row, tabKey: "duplicate", classification: "duplicate", category: duplicateCategory, status: duplicateStatus ?? savedStatus, billingAction: duplicateBilling, isDuplicate: true, notes });
   }
   return entries.map((row) => updates.get(row) || row);
 }
@@ -389,15 +415,17 @@ export function maskSheetPhoneNumbers(sheet) {
   };
 }
 
-export function buildPublishedSheet(entries, inputColumns) {
+export function buildPublishedSheet(entries, inputColumns, categoryReasons) {
   const columns = normalizeColumns(inputColumns);
   const evaluator = createSheetEvaluator(entries, columns);
   const rows = entries.map((entry) => {
     const values = Object.fromEntries(columns.map((column) => [column.id, evaluator.get(entry, column)]));
     for (const value of Object.values(values)) if (typeof value === "string" && /^#(?:ERROR|REF|CYCLE|NAME|VALUE|DIV\/0)[!?]$/.test(value)) throw new Error(`Fix formula errors before publishing (All index ${entry.rowNumber}).`);
+    const deliveryReason = categoryReasons?.[entry.tabKey]?.[entry.status];
     return {
       rowNumber: entry.rowNumber, phoneNumber: entry.phoneNumber, status: entry.status,
       category: entry.category, billingAction: entry.billingAction, tabKey: entry.tabKey,
+      ...(typeof deliveryReason === "string" ? { deliveryReason } : {}),
       notes: entry.notes || "", values,
     };
   });

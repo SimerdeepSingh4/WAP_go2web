@@ -6,6 +6,7 @@ import {
   createSheetEvaluator,
   buildPublishedSheet,
   buildFormattedReportTable,
+  normalizeReportCategoryReasons,
 } from "./campaignSpreadsheet.js";
 
 const columns = (formula) => normalizeColumns([...BASE_COLUMNS, { id: "result", label: "Result", letter: "F", formula }]);
@@ -77,7 +78,7 @@ test("buildFormattedReportTable formats headers and cells for both new and legac
     { rowNumber: 17, phoneNumber: "9198XXXXXX66", status: "failed", category: "Not on WhatsApp Numbers", billingAction: "refund", notes: "" },
   ];
   const expected = [
-    ["Row No.", "Recipient Number", "Delivery Status", "Failure Reason", "Credit Status", "Notes"],
+    ["Row No.", "Recipient Number", "Delivery Status", "Delivery Reason", "Credit Status", "Notes"],
     [1, "9163XXXXXX33", "Delivered", "\u2014", "Charged", ""],
     [4, "9188XXXXXX60", "Failed", "Invalid Number", "Refunded", ""],
     [17, "9198XXXXXX66", "Failed", "Not on WhatsApp", "Refunded", ""],
@@ -101,7 +102,7 @@ test("buildFormattedReportTable formats headers and cells for both new and legac
     [...BASE_COLUMNS, { id: "extra", label: "Segment", letter: "F" }]
   );
   assert.deepEqual(buildFormattedReportTable(customSheet).rows, [
-    ["Row No.", "Recipient Number", "Delivery Status", "Failure Reason", "Credit Status", "Notes", "Segment"],
+    ["Row No.", "Recipient Number", "Delivery Status", "Delivery Reason", "Credit Status", "Notes", "Segment"],
     [2, "9199XXXXXX00", "Failed", "Blocked Number", "Charged", "Retry later", "VIP"],
   ]);
 });
@@ -125,4 +126,35 @@ test("Excel failure reasons omit delivery labels and follow the exported status"
     ["Congestion", "Busy network"],
     ["Delivered", "\u2014"],
   ]);
+});
+
+test("delivery status controls failure reason and an explicit reason is kept independent of the category", () => {
+  const entries = [
+    { rowNumber: 1, tabKey: "wrong", status: "sent", category: "Wrong Numbers", billingAction: "keep" },
+    { rowNumber: 2, tabKey: "wrong", status: "failed", category: "Wrong Numbers", billingAction: "keep" },
+    { rowNumber: 3, tabKey: "wrong", status: "congestion", category: "Wrong Numbers", billingAction: "refund" },
+    { rowNumber: 4, tabKey: "other", status: "failed", category: "Legacy category", billingAction: "refund" },
+    { rowNumber: 5, tabKey: "other", status: "sent", category: "Legacy category", billingAction: "keep" },
+    { rowNumber: 6, tabKey: "wrong", status: "delivered", category: "Wrong Numbers", billingAction: "keep" },
+  ];
+  const categoryReasons = normalizeReportCategoryReasons({
+    wrong: { sent: "Awaiting delivery confirmation", failed: "  Recipient could not be reached  ", congestion: "Provider throttling" },
+    other: { failed: "", sent: "  " },
+  });
+  const before = buildFormattedReportTable(buildPublishedSheet(entries)).rows;
+  const after = buildFormattedReportTable(buildPublishedSheet(entries, BASE_COLUMNS, categoryReasons)).rows;
+
+  assert.deepEqual(before[1].slice(2, 5), ["Sent", "\u2014", "Charged"]);
+  assert.deepEqual(before[2].slice(2, 5), ["Failed", "Invalid Number", "Charged"]);
+  assert.deepEqual(after.slice(1).map((row) => row.slice(2, 5)), [
+    ["Sent", "Awaiting delivery confirmation", "Charged"],
+    ["Failed", "Recipient could not be reached", "Charged"],
+    ["Congestion", "Provider throttling", "Refunded"],
+    ["Failed", "\u2014", "Refunded"],
+    ["Sent", "\u2014", "Charged"],
+    ["Delivered", "\u2014", "Charged"],
+  ]);
+  assert.throws(() => normalizeReportCategoryReasons({ wrong: { delivered: "Invalid Number" } }), /delivery reason/);
+  const sheet = buildPublishedSheet(entries, BASE_COLUMNS, categoryReasons);
+  assert.equal(buildFormattedReportTable(sheet, [{ id: "category", label: "Failure Reason" }]).header[0], "Delivery Reason");
 });

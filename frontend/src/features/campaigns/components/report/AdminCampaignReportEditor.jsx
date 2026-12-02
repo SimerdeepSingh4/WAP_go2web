@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/toast";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 import { dateTime, number, ownerName } from "@/lib/format";
 import { normalizeExcelColumns } from "@campaign-sheet";
-import { buildCampaignReportPreview } from "../../lib/reportPreview";
+import { buildCampaignReportPreview, summarizeReportOutcomes } from "../../lib/reportPreview";
 import PublishedSpreadsheetReport from "./PublishedSpreadsheetReport";
 import FailedCampaignReport from "./FailedCampaignReport";
 
@@ -23,12 +23,16 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
     catch (error) { return { error: error.message }; }
   }, [campaign]);
   const sheet = preview.campaign?.publishedSpreadsheet;
+  const publishedRows = campaign.publishedSpreadsheet?.rows;
+  const outcomes = useMemo(() => (
+    sheet && campaign.status !== "failed" ? summarizeReportOutcomes(sheet.rows, publishedRows) : []
+  ), [sheet, campaign.status, publishedRows]);
   const creditDelta = (sheet?.summary.creditsRefunded || 0) - (campaign.refundAccounting?.settled ?? campaign.campaignSummary?.creditsRefunded ?? 0);
   const missingFailureReason = campaign.status === "failed" && !sheet?.notes?.trim();
   const publishedAt = campaign.publishedSpreadsheet?.publishedAt;
   const justPublished = publishedRevision === (campaign.spreadsheetRevision || 0);
   const publishLabel = canRepublish ? "Republish report" : "Publish report";
-  const excelHeaders = sheet && (campaign.excelColumns || canRepublish)
+  const excelHeaders = sheet && (campaign.excelColumns || (canRepublish && campaign.publishedSpreadsheet?.excelColumns))
     ? normalizeExcelColumns(campaign.excelColumns, sheet.columns).filter(({ hidden }) => !hidden).map(({ label }) => label)
     : [];
   const publish = useMutation({
@@ -39,6 +43,7 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
         spreadsheetRevision: campaign.spreadsheetRevision || 0,
         customTabs: campaign.customRecipientTabs,
         recipientCategoryLabels: campaign.recipientCategoryLabels,
+        recipientCategoryReasons: campaign.recipientCategoryReasons,
         reportNotes: sheet.notes,
         maskReportNumbers: campaign.maskReportNumbers !== false,
         saveMode: "publish",
@@ -94,6 +99,19 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
         <span className="text-[11px] text-muted-foreground">{creditDelta > 0 ? `${number(creditDelta)} credits to refund` : creditDelta < 0 ? `${number(Math.abs(creditDelta))} credits to deduct` : "No credit adjustment"}</span>
       </div>
       {excelHeaders.length > 0 && <section className="space-y-1 rounded-lg border border-border px-4 py-3 text-xs"><h2 className="font-medium">Excel columns</h2><p className="break-words text-muted-foreground">{excelHeaders.join(" · ")}</p></section>}
+      {outcomes.length > 0 && (
+        <section className="space-y-2 rounded-lg border border-border bg-card px-4 py-3" aria-labelledby="report-outcomes-title">
+          <h2 id="report-outcomes-title" className="text-sm font-medium">{publishedRows?.length ? "Changes to recipient outcomes" : "Recipient outcomes"}</h2>
+          <ul className="space-y-2 text-xs leading-5 text-muted-foreground">
+            {outcomes.map(({ status, credit, reason, count }) => (
+              <li key={JSON.stringify([status, credit, reason])} className="break-words">
+                {number(count)} {count === 1 ? "recipient will" : "recipients will"} be shown as <strong className="font-medium text-foreground">{status}</strong> and marked <strong className="font-medium text-foreground">{credit}</strong>.
+                {reason && <span className="ml-1">Reason shown as “{reason}”.</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {missingFailureReason && <p role="alert" className="text-xs text-destructive">Add a failure reason in Edit report before publishing.</p>}
       <div data-tour="report-owner-preview">{preview.error ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{preview.error} Use Edit report to correct the data.</div> : campaign.status === "failed" ? <FailedCampaignReport campaign={preview.campaign} base={base} embedded /> : <PublishedSpreadsheetReport campaign={preview.campaign} base={base} embedded />}</div>
       <Dialog open={confirmOpen} onOpenChange={(open) => !publish.isPending && setConfirmOpen(open)}>

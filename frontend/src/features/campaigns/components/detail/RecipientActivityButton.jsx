@@ -3,13 +3,21 @@ import { Activity, ShieldAlert } from "lucide-react";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { number } from "@/lib/format";
+import { recipientMarkMap } from "../../lib/recipientInputAudit";
 
-export default function RecipientActivityButton({ activity }) {
+export default function RecipientActivityButton({ activity, sourceCounts }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   if (user?.role !== "Super Admin") return null;
   const suspicious = activity?.suspiciousOverwrite === true;
   const legacy = activity && activity.version !== 2;
+  const recordedCounts = [0, 0, 0, 0, 0];
+  if (open && !sourceCounts) {
+    for (const mark of recipientMarkMap(activity).values()) recordedCounts[mark]++;
+  }
+  const counts = sourceCounts ?? recordedCounts;
+  const hasExactPasteSources = typeof activity?.recipientSources === "string" || counts[3] > 0 || counts[4] > 0;
   return <>
       <Button type="button" size="sm" variant={suspicious ? "destructive" : "outline"} className={suspicious ? "border-red-600 bg-red-600 text-white hover:bg-red-700 hover:text-white" : ""} onClick={() => setOpen(true)}>
         {suspicious ? <ShieldAlert aria-hidden="true" /> : <Activity aria-hidden="true" />}Check activity
@@ -30,8 +38,10 @@ export default function RecipientActivityButton({ activity }) {
           ["Total times pasted", legacy ? "Not recorded" : activity.pasteCount],
           ["Hand-edited after pasting", legacy ? activity.modificationsDetected ? "Changes recorded" : "Not recorded" : activity.wasModifiedAfterPaste ? "Yes" : "No"],
           ["Overwrote hand-edits with new paste", legacy ? "Not recorded" : suspicious ? "Yes (Review needed)" : "No"],
-          ["Manually typed contacts", (activity.numberFlags || []).filter(entry => entry[1] === 1).length],
-          ["Manually edited contacts", (activity.numberFlags || []).filter(entry => entry[1] === 2).length],
+          ["Manually typed contacts", number(counts[1])],
+          ["Manually edited contacts", number(counts[2])],
+          ...(hasExactPasteSources ? [["Pasted contacts", number(counts[3])], ["File-imported contacts", number(counts[4])]] : []),
+          ...(counts[0] ? [["Source not recorded", number(counts[0])]] : []),
         ].map(([label, value]) => <div key={label} className="flex flex-wrap justify-between gap-3 py-3"><dt className="text-muted-foreground">{label}</dt><dd className="font-medium">{value}</dd></div>)}</dl>
       </>}
       <div className="flex justify-end"><Button type="button" variant="outline" onClick={() => setOpen(false)}>Close</Button></div>

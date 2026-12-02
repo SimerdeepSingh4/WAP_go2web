@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useRef, useState } from "react";
-import { emptyRecipientActivity, recordRecipientPaste, recordRecipientChange, restoreRecipientActivity, updateRecipientMarks, recipientMarkTokens, recipientNumberFlags } from "../lib/recipientInputAudit";
+import { emptyRecipientActivity, encodeRecipientSources, recordRecipientPaste, recordRecipientChange, restoreRecipientActivity, restoreRecipientRows, updateRecipientMarks } from "../lib/recipientInputAudit";
 import { recipientEditError } from "../lib/submission";
 
 export default function useRecipientTracking() {
@@ -54,8 +54,7 @@ export default function useRecipientTracking() {
 
   const restore = useCallback((text, saved) => {
     text = text.replace(/\r\n?/g, "\n");
-    const flags = new Map(saved?.numberFlags || []);
-    commit({ text, rows: recipientMarkTokens(text).map((row, index) => ({ ...row, source: flags.get(index + 1) === 2 ? "edited" : flags.get(index + 1) === 1 ? "manual" : saved?.hasPasted ? "pasted" : "unknown" })), sourceMemory: Array.isArray(saved?.sourceMemory) ? saved.sourceMemory : [], activity: restoreRecipientActivity(saved, text) });
+    commit({ text, rows: restoreRecipientRows(text, saved), sourceMemory: Array.isArray(saved?.sourceMemory) ? saved.sourceMemory : [], activity: restoreRecipientActivity(saved, text) });
   }, [commit]);
 
   function appendFile(content) {
@@ -71,7 +70,7 @@ export default function useRecipientTracking() {
     return true;
   }
 
-  const audit = useMemo(() => ({ ...state.activity, numberFlags: recipientNumberFlags(state.rows) }), [state.activity, state.rows]);
+  const audit = useMemo(() => ({ ...state.activity, recipientSources: encodeRecipientSources(state.rows) }), [state.activity, state.rows]);
   const tracking = useMemo(() => ({ ...audit, sourceMemory: state.sourceMemory }), [audit, state.sourceMemory]);
 
   return {

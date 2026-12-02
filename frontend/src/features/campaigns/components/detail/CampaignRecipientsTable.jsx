@@ -10,7 +10,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
 import { number } from "@/lib/format";
-import { buildCampaignContacts } from "./campaignRecipients.utils";
+import { buildCampaignContacts, filterCampaignContacts } from "./campaignRecipients.utils";
+import "./campaign-recipients-toolbar.css";
+
+const ENTRY_SOURCE_OPTIONS = [
+  [1, "Manually typed"],
+  [3, "Pasted from clipboard"],
+  [2, "Manually edited"],
+  [4, "Imported from file"],
+  [0, "Source not recorded"],
+];
 
 function getStatusBadge(status) {
   const s = (status || "").toLowerCase();
@@ -60,14 +69,25 @@ export default function CampaignRecipientsTable({ campaign, trackedRows, tracked
   const inputAudit = user?.role === "Super Admin" ? campaign.recipientInputAudit : null;
   const numberMarks = useMemo(() => recipientMarkMap(inputAudit), [inputAudit]);
   const [search, setSearch] = useState("");
-  const deferredSearch = useDeferredValue(focusedPhone || search);
+  const [entrySource, setEntrySource] = useState("all");
+  const deferredSearch = useDeferredValue(search);
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(10);
   const [isExporting, setIsExporting] = useState(false);
   const [copiedNumber, setCopiedNumber] = useState(null);
   const [copiedAll, setCopiedAll] = useState(false);
   const allRecipients = useMemo(() => buildCampaignContacts(campaign), [campaign]);
-  const filtered = useMemo(() => allRecipients.filter((row) => focusedPhone ? row.phoneNumber.replace(/\D/g, "") === focusedPhone : row.phoneNumber.toLowerCase().includes(deferredSearch.trim().toLowerCase())), [allRecipients, deferredSearch, focusedPhone]);
+  const sourceCounts = useMemo(() => {
+    if (!inputAudit) return null;
+    const counts = [0, 0, 0, 0, 0];
+    for (const { rowNumber } of allRecipients) counts[numberMarks.get(rowNumber) ?? 0]++;
+    return counts;
+  }, [allRecipients, inputAudit, numberMarks]);
+  const activeSource = inputAudit && !focusedPhone ? entrySource : "all";
+  const hasFilters = Boolean(search.trim() || focusedPhone || activeSource !== "all");
+  const filtered = useMemo(() => filterCampaignContacts(allRecipients, {
+    search: deferredSearch, focusedPhone, entrySource: activeSource, numberMarks,
+  }), [allRecipients, deferredSearch, focusedPhone, activeSource, numberMarks]);
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pages - 1);
   const start = current * pageSize;
@@ -94,7 +114,7 @@ export default function CampaignRecipientsTable({ campaign, trackedRows, tracked
   };
 
   const copyAllNumbers = async () => {
-    const listToCopy = filtered.length ? filtered : allRecipients;
+    const listToCopy = filtered;
     if (!listToCopy.length) return;
     const numbersText = listToCopy.map((r) => r.phoneNumber).join("\n");
     try {
@@ -142,17 +162,17 @@ export default function CampaignRecipientsTable({ campaign, trackedRows, tracked
           <div className="min-w-0"><div className="flex flex-wrap items-center gap-2"><h2 className="text-sm font-semibold">{embedded ? "Recipients" : "Campaign contacts"}</h2><span className={embedded ? "text-xs font-normal text-muted-foreground tabular-nums" : "rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground tabular-nums"}>{number(allRecipients.length)}</span></div>{!embedded && <p className="mt-1 text-[11px] text-muted-foreground">Submitted contacts and published delivery status.</p>}</div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <RecipientActivityButton activity={inputAudit} />
+          <RecipientActivityButton activity={inputAudit} sourceCounts={sourceCounts} />
           <Button
             type="button"
             variant="outline"
             size="sm"
-            disabled={!allRecipients.length}
+            disabled={!filtered.length}
             onClick={copyAllNumbers}
             className="gap-1.5 text-xs"
           >
             {copiedAll ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}
-            {copiedAll ? "Copied all" : "Copy all numbers"}
+            {copiedAll ? "Copied" : hasFilters ? "Copy matching numbers" : "Copy all numbers"}
           </Button>
           <Button
             type="button"
@@ -167,20 +187,59 @@ export default function CampaignRecipientsTable({ campaign, trackedRows, tracked
           </Button>
         </div>
       </header>
-      <div className={`flex flex-wrap items-center justify-between gap-3 border-b border-border py-3 ${embedded ? "" : "bg-muted/15 px-4 sm:px-5"}`}>
-        <div className="relative w-full sm:max-w-xs"><Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" /><Input type="search" aria-label="Search campaign contacts" placeholder="Search phone number..." value={focusedPhone || search} onChange={(event) => { onClearFocus?.(); setSearch(event.target.value); setPage(0); }} className="h-9 bg-background pl-9 text-xs" /></div>
-        {focusedPhone && <Button size="sm" variant="ghost" onClick={() => { onClearFocus?.(); setSearch(""); setPage(0); }}>Show all recipients</Button>}
-        <label className="flex items-center gap-2 text-xs text-muted-foreground">Rows per page<select aria-label="Contacts per page" value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(0); }} className="h-8 rounded-lg border border-input bg-background px-2 text-xs text-foreground outline-none focus-visible:ring-2 focus-visible:ring-ring/30">{[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+      <div className={`campaign-recipients-toolbar @container border-b border-border py-2.5 ${embedded ? "" : "bg-muted/15 px-4 sm:px-5"}`}>
+        <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex w-full min-w-0 items-center gap-2 @min-[38rem]:w-auto @min-[38rem]:flex-1">
+            <div className="relative min-w-0 flex-1">
+              <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
+              <Input
+                type="search"
+                aria-label="Search campaign contacts"
+                placeholder="Search phone number..."
+                value={focusedPhone || search}
+                onChange={(event) => { onClearFocus?.(); setSearch(event.target.value); setPage(0); }}
+                className="campaign-recipient-control pl-9"
+              />
+            </div>
+            {focusedPhone && <Button size="sm" variant="ghost" className="shrink-0" onClick={() => { onClearFocus?.(); setSearch(""); setEntrySource("all"); setPage(0); }}>Show all recipients</Button>}
+          </div>
+          <div className="flex w-full min-w-0 items-end justify-end gap-2.5 @min-[38rem]:w-auto @min-[38rem]:items-center">
+            {sourceCounts && <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground @min-[38rem]:flex-row @min-[38rem]:items-center @min-[38rem]:gap-2">
+              <span className="whitespace-nowrap">Entry source</span>
+              <select
+                aria-label="Filter by entry source"
+                value={activeSource}
+                onChange={(event) => { onClearFocus?.(); setEntrySource(event.target.value); setPage(0); }}
+                className="campaign-recipient-control w-full min-w-0 @min-[38rem]:w-48"
+              >
+                <option value="all">All sources</option>
+                {ENTRY_SOURCE_OPTIONS.map(([code, label]) => <option key={code} value={code}>{label} ({number(sourceCounts[code])})</option>)}
+              </select>
+            </label>}
+            <label className="flex shrink-0 flex-col gap-1 text-xs text-muted-foreground @min-[38rem]:flex-row @min-[38rem]:items-center @min-[38rem]:gap-2">
+              <span className="whitespace-nowrap">Rows per page</span>
+              <select
+                aria-label="Contacts per page"
+                value={pageSize}
+                onChange={(event) => { setPageSize(Number(event.target.value)); setPage(0); }}
+                className="campaign-recipient-control w-16"
+              >
+                {[10, 25, 50, 100].map((value) => <option key={value} value={value}>{value}</option>)}
+              </select>
+            </label>
+          </div>
+        </div>
       </div>
       <Table className="compact-inline-table [&_td]:py-2.5 [&_th]:py-3">
         <TableHeader className="bg-muted/40"><TableRow className="hover:bg-transparent"><TableHead className="recipient-index text-center text-[11px]">#</TableHead><TableHead className="text-[11px]">Phone number</TableHead><TableHead className="recipient-status text-[11px]">Status</TableHead><TableHead className="recipient-copy text-center"><span className="sr-only">Copy</span></TableHead></TableRow></TableHeader>
         <TableBody>{rows.length ? rows.map((row) => {
           const tracked = user?.role === "Super Admin" ? trackedRows?.get(row.phoneNumber.replace(/\D/g, "")) : undefined;
+          const mark = numberMarks.get(row.rowNumber);
           return <TableRow key={row.rowNumber} className="hover:bg-muted/25">
             <TableCell className="recipient-index text-center text-[11px] text-muted-foreground tabular-nums">{row.rowNumber}</TableCell>
-            <TableCell data-input-risk={numberMarks.get(row.rowNumber)} className={`recipient-phone break-all font-mono text-xs font-medium ${tracked?.userPhone ? "border-l-2 border-l-blue-500 bg-blue-50/80 dark:border-l-blue-400 dark:bg-blue-950/35" : tracked ? "border-l-2 border-l-amber-500/60" : ""}`}>
+            <TableCell data-input-risk={mark <= 2 ? mark : undefined} className={`recipient-phone break-all font-mono text-xs font-medium ${tracked?.userPhone ? "border-l-2 border-l-blue-500 bg-blue-50/80 dark:border-l-blue-400 dark:bg-blue-950/35" : tracked ? "border-l-2 border-l-amber-500/60" : ""}`}>
               {row.phoneNumber}
-              {numberMarks.has(row.rowNumber) && <div className="mt-1"><RecipientNumberHighlight mark={numberMarks.get(row.rowNumber)} /></div>}
+              {mark && <div className="mt-1"><RecipientNumberHighlight mark={mark} /></div>}
               <TrackedNumberBadges
                 row={tracked}
                 ownerName={trackedOwnerName || campaign.userId?.username}
@@ -191,10 +250,10 @@ export default function CampaignRecipientsTable({ campaign, trackedRows, tracked
             <TableCell>{getStatusBadge(row.status)}</TableCell>
             <TableCell className="text-center"><Button type="button" size="icon-xs" variant="ghost" aria-label={`Copy phone number ${row.phoneNumber}`} onClick={() => copyNumber(row.phoneNumber)} className="text-muted-foreground hover:text-foreground">{copiedNumber === row.phoneNumber ? <Check className="size-3.5 text-emerald-600" /> : <Copy className="size-3.5" />}</Button></TableCell>
           </TableRow>;
-        }) : <TableRow><TableCell colSpan={4} className="py-10! text-center text-xs text-muted-foreground">{search || focusedPhone ? "No contacts match your search." : "No contacts available."}</TableCell></TableRow>}</TableBody>
+        }) : <TableRow><TableCell colSpan={4} className="py-10! text-center text-xs text-muted-foreground">{hasFilters ? "No contacts match your filters." : "No contacts available."}</TableCell></TableRow>}</TableBody>
       </Table>
       <footer className={`flex flex-wrap items-center justify-between gap-3 border-t border-border py-3 ${embedded ? "" : "bg-muted/15 px-4 sm:px-5"}`}>
-        <p aria-live="polite" className="text-[11px] text-muted-foreground">{filtered.length ? number(start + 1) : 0}&ndash;{number(Math.min(start + pageSize, filtered.length))} of {number(filtered.length)} contacts{search && filtered.length !== allRecipients.length ? ` (${number(allRecipients.length)} total)` : ""}</p>
+        <p aria-live="polite" className="text-[11px] text-muted-foreground">{filtered.length ? number(start + 1) : 0}&ndash;{number(Math.min(start + pageSize, filtered.length))} of {number(filtered.length)} contacts{hasFilters && filtered.length !== allRecipients.length ? ` (${number(allRecipients.length)} total)` : ""}</p>
         <nav aria-label="Contact pagination" className="flex items-center gap-1"><Button type="button" size="icon-xs" variant="outline" aria-label="First contact page" disabled={current === 0} onClick={() => setPage(0)}><ChevronsLeft /></Button><Button type="button" size="icon-xs" variant="outline" aria-label="Previous contact page" disabled={current === 0} onClick={() => setPage(current - 1)}><ChevronLeft /></Button><span className="px-2 text-[11px] text-muted-foreground tabular-nums">Page {current + 1} of {pages}</span><Button type="button" size="icon-xs" variant="outline" aria-label="Next contact page" disabled={current >= pages - 1} onClick={() => setPage(current + 1)}><ChevronRight /></Button><Button type="button" size="icon-xs" variant="outline" aria-label="Last contact page" disabled={current >= pages - 1} onClick={() => setPage(pages - 1)}><ChevronsRight /></Button></nav>
       </footer>
     </section>
