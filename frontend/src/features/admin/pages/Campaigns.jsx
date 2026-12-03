@@ -169,8 +169,6 @@ export default function Campaigns({ reports = false }) {
   const yesterday = today ? new Date(today.getTime() - 86400000) : undefined;
   const sevenDaysAgo = today ? new Date(today.getTime() - 6 * 86400000) : undefined;
   const search = params.get("search") || "";
-  const defaultStatus = reports ? "all" : "active";
-  const rawStatus = params.get("status") || defaultStatus;
   const selectedDateKey = params.get("date") || "";
   const rangeFromKey = params.get("from") || selectedDateKey;
   const rangeToKey = params.get("to") || selectedDateKey;
@@ -179,6 +177,8 @@ export default function Campaigns({ reports = false }) {
     to: dateFromKey(rangeToKey),
   };
   const hasCompleteRange = Boolean(selectedRange.from && selectedRange.to);
+  const defaultStatus = reports || hasCompleteRange ? "all" : "active";
+  const rawStatus = params.get("status") || defaultStatus;
   const presetParam = params.get("preset") || "";
   const detectedPreset = (() => {
     if (presetParam) return presetParam;
@@ -196,6 +196,7 @@ export default function Campaigns({ reports = false }) {
       (current) => {
         const next = new URLSearchParams(current);
         next.delete("date");
+        next.delete("status");
         next.set("from", start);
         next.set("to", end);
         if (preset) {

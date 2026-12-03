@@ -9,6 +9,7 @@ import { dateTime, number } from "@/lib/format";
 import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
+import { downloadReportWorkbook } from "../../lib/downloadReportWorkbook";
 import {
   NO_REPORT_REASON,
   REPORT_ROW_COLUMN_LABEL,
@@ -97,10 +98,7 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
     setDownloading(true);
     try {
       const response = await api.get(`/campaigns/${campaign._id}/recipient-report`, { responseType: "blob" });
-      const url = URL.createObjectURL(response.data);
-      const anchor = document.createElement("a");
-      anchor.href = url; anchor.download = "campaign-report.xlsx"; anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadReportWorkbook(response);
     } catch { toast.add({ title: "Could not download the report. Please try again.", type: "error" }); }
     finally { setDownloading(false); }
   };

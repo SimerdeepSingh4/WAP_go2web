@@ -6,12 +6,13 @@ import api from "@/api/client";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "@/components/ui/toast";
+import { shouldMaskReportNumbers } from "@campaign-sheet";
 import { failureReportEntries } from "../../../../../../shared/campaignFailure.js";
 import { FailureContacts } from "./FailedCampaignReport";
 
 export default function FailedCampaignReportEditor({ campaign }) {
   const savedReason = campaign.draftReportNotes || campaign.publishedSpreadsheet?.notes || "";
-  const savedMaskNumbers = campaign.maskReportNumbers !== false;
+  const savedMaskNumbers = shouldMaskReportNumbers(campaign);
   const [reason, setReason] = useState(savedReason);
   const [maskNumbers, setMaskNumbers] = useState(savedMaskNumbers);
   const hasLocalEdits = reason !== savedReason || maskNumbers !== savedMaskNumbers;

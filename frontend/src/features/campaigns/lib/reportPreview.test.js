@@ -170,7 +170,7 @@ test("button credit captions use the rounded surcharge on the original billed ro
   });
 });
 
-test("maskReportPhoneNumber shows 4 prefix digits for 12-digit 91 numbers, 2 otherwise, keeping last 2 digits", () => {
+test("report previews show full numbers by default and keep saved or legacy masking", () => {
   assert.equal(maskReportPhoneNumber("9876543210"), "98XXXXXX10");
   assert.equal(maskReportPhoneNumber("919876543210"), "9198XXXXXX10");
   assert.equal(maskReportPhoneNumber("+91 9876543210"), "+91 98XXXXXX10");
@@ -182,16 +182,20 @@ test("maskReportPhoneNumber shows 4 prefix digits for 12-digit 91 numbers, 2 oth
       { rowNumber: 2, phoneNumber: "919876543210", status: "delivered", category: "Delivered", billingAction: "keep" },
     ],
   };
-  const masked = buildCampaignReportPreview(campaign).publishedSpreadsheet;
-  assert.equal(masked.rows[0].phoneNumber, "98XXXXXX10");
-  assert.equal(masked.rows[0].values.phoneNumber, "98XXXXXX10");
-  assert.equal(masked.rows[1].phoneNumber, "9198XXXXXX10");
-  assert.equal(masked.rows[1].values.phoneNumber, "9198XXXXXX10");
-
-  const unmasked = buildCampaignReportPreview({ ...campaign, maskReportNumbers: false }).publishedSpreadsheet;
+  const unmasked = buildCampaignReportPreview(campaign).publishedSpreadsheet;
   assert.equal(unmasked.rows[0].phoneNumber, "9876543210");
   assert.equal(unmasked.rows[0].values.phoneNumber, "9876543210");
   assert.equal(unmasked.rows[1].phoneNumber, "919876543210");
+
+  const legacyCampaign = { ...campaign, publishedSpreadsheet: { publishedAt: new Date("2026-12-01") } };
+  for (const maskedCampaign of [{ ...campaign, maskReportNumbers: true }, legacyCampaign]) {
+    const masked = buildCampaignReportPreview(maskedCampaign).publishedSpreadsheet;
+    assert.equal(masked.rows[0].phoneNumber, "98XXXXXX10");
+    assert.equal(masked.rows[0].values.phoneNumber, "98XXXXXX10");
+    assert.equal(masked.rows[1].phoneNumber, "9198XXXXXX10");
+    assert.equal(masked.rows[1].values.phoneNumber, "9198XXXXXX10");
+  }
+  assert.deepEqual(buildCampaignReportPreview({ ...legacyCampaign, maskReportNumbers: false }).publishedSpreadsheet.rows, unmasked.rows);
 });
 
 test("reportPreview and duplicate normalization support independent message status and billing rules", () => {

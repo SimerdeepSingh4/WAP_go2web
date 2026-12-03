@@ -10,27 +10,18 @@ import { DetailSkeleton } from "@/components/ui/page-skeletons";
 import { dateTime, number, ownerName, published } from "@/lib/format";
 import { CampaignMessage, CampaignMedia, CampaignRecipients } from "./CampaignContent";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
+import { downloadReportWorkbook } from "../../lib/downloadReportWorkbook";
 
 export default function ReadOnlyCampaignDetail({ id, onClose }) {
   const { user } = useAuth();
   const query = useQuery({ queryKey: [user?.role === "Reseller" ? "reseller" : "user", user?.id || user?._id, "campaign", { id }], queryFn: async ({ signal }) => (await api.get(`/campaigns/${id}`, { signal })).data, enabled: Boolean(id && user) });
   const campaign = query.data?.data;
   async function downloadReport() {
-    let url;
-    let anchor;
     try {
       const response = await api.get(`/campaigns/${id}/recipient-report`, { responseType: "blob" });
-      url = URL.createObjectURL(response.data);
-      anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = `${String(campaign?.campaignTitle || "campaign").replace(/[^a-z0-9_-]+/gi, "-")}-report.xlsx`;
-      document.body.appendChild(anchor);
-      anchor.click();
+      downloadReportWorkbook(response);
     } catch (error) {
       toast.add({ title: "Report download failed", description: error.message, type: "error" });
-    } finally {
-      anchor?.remove();
-      if (url) window.setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
   }
   return <Sheet open onOpenChange={open => { if (!open) onClose(); }}><SheetContent className="detail-sheet-wide">

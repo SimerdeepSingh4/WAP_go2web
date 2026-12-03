@@ -1,4 +1,4 @@
-import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates } from "../../../../../shared/campaignSpreadsheet.js";
+import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, shouldMaskReportNumbers } from "../../../../../shared/campaignSpreadsheet.js";
 import { failureReportSheet } from "../../../../../shared/campaignFailure.js";
 import { campaignCreditsForRefunds } from "../../../../../shared/campaignCreditPricing.js";
 
@@ -31,7 +31,7 @@ export function reportCreditPlan(campaign, entries) {
 
 // Use the same evaluator and saved rows as publication, never the older snapshot.
 export function buildCampaignReportPreview(campaign) {
-  const maskNumbers = campaign.maskReportNumbers !== false;
+  const maskNumbers = shouldMaskReportNumbers(campaign);
   if (campaign.status === "failed") {
     const failedSheet = failureReportSheet(campaign, campaign.draftReportNotes || campaign.publishedSpreadsheet?.notes || "");
     return { ...campaign, publishedSpreadsheet: maskNumbers ? maskSheetPhoneNumbers(failedSheet) : failedSheet };

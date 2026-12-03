@@ -12,11 +12,12 @@ import { notifyUser, notifyRole, notifyReseller } from "../services/socket.servi
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
 import CampaignSpreadsheetChunk from "../models/campaignSpreadsheet.model.js";
-import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
+import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES, shouldMaskReportNumbers } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
 import { campaignPublicStatus, publicCampaignView } from "../helpers/campaign-visibility.js";
+import { publicAccountIdentity } from "../helpers/account-identity.js";
 import { campaignReference } from "../helpers/campaign-reference.js";
 import { failureReportEntries, failureReportSheet } from "../../../shared/campaignFailure.js";
 import { campaignContactRows, initialCampaignReportRows, originalCampaignEntries, originalReportRowsByIndex, restoreOriginalCampaignEntries } from "../../../shared/campaignContacts.js";
@@ -53,6 +54,25 @@ function makeWorkbookBuffer(rows, sheetName) {
     const worksheet = xlsx.utils.aoa_to_sheet(rows);
     xlsx.utils.book_append_sheet(workbook, worksheet, sheetName);
     return xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
+}
+
+const reportDownloadDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit",
+});
+
+function sendReportWorkbook(res, buffer, creator, viewerRole) {
+    const username = publicAccountIdentity(creator, viewerRole)?.username || "";
+    const name = username.trim().replace(/[^\p{L}\p{M}\p{N}_-]+/gu, "_").replace(/^_+|_+$/g, "") || "Campaign";
+    const date = reportDownloadDate.format(new Date());
+    const filename = `${name}_${date}.xlsx`;
+    const encodedFilename = encodeURIComponent(filename);
+    const disposition = filename === encodedFilename
+        ? `attachment; filename="${filename}"`
+        : `attachment; filename="Campaign_${date}.xlsx"; filename*=UTF-8''${encodedFilename}`;
+    res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    res.setHeader("Content-Disposition", disposition);
+    res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+    return res.send(buffer);
 }
 
 async function findCampaignForReport(req, id) {
@@ -341,6 +361,7 @@ export const uploadRecipientReport = async (req, res) => {
             return res.status(400).json({ success: false, message: "Report was not uploaded. Fix the following rows and try again.", errors: errors.slice(0, 25) });
         }
 
+        campaign.maskReportNumbers ??= shouldMaskReportNumbers(campaign);
         campaign.recipientReport = {
             records: originalRecipients.map(({ phoneNumber }) => ({
                 phoneNumber,
@@ -402,7 +423,7 @@ export const exportCampaignRecipients = async (req, res) => {
 export const exportRecipientDraft = async (req, res) => {
     try {
         if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only Super Admin can export draft recipients." });
-        const campaign = await campaignModel.findById(req.params.id);
+        const campaign = await campaignModel.findById(req.params.id).populate("userId", "username role");
         if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
         const { entries, spreadsheetColumns, excelColumns = campaign.excelColumns, cards = [], originalEntries = [], recipientCategoryReasons, customTabs = campaign.customRecipientTabs, recipientCategoryLabels = campaign.recipientCategoryLabels } = req.body;
         if (!Array.isArray(entries) || !entries.length) return res.status(400).json({ success: false, message: "Add recipient numbers before downloading." });
@@ -442,9 +463,7 @@ export const exportRecipientDraft = async (req, res) => {
         ])]);
         for (const card of cards) append(card.label, [header, ...(byCard.get(card.key) || []).map(values)], firstRecipientColumnWidth);
         const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
-        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", 'attachment; filename="campaign-recipients.xlsx"');
-        return res.send(buffer);
+        return sendReportWorkbook(res, buffer, campaign.userId, req.user.role);
     } catch (error) {
         return res.status(400).json({ success: false, message: error.message || "Could not export the recipients." , ...creditErrorDetails(error, req) });
     }
@@ -455,25 +474,24 @@ export const downloadRecipientReport = async (req, res) => {
         const result = await findCampaignForReport(req, req.params.id);
         if (result.error) return res.status(result.error.status).json({ success: false, message: result.error.message });
         const { campaign } = result;
+        const maskNumbers = shouldMaskReportNumbers(campaign);
         if (campaign.publishedSpreadsheet?.publishedAt) {
             const loadedRows = await loadSpreadsheetRows(campaign._id, "published");
             const publishedMeta = campaign.publishedSpreadsheet?.toObject
                 ? campaign.publishedSpreadsheet.toObject()
                 : campaign.publishedSpreadsheet;
             const restoredSheet = await restorePublishedSheetPhones(campaign, { ...publishedMeta, rows: loadedRows });
-            const sheet = campaign.maskReportNumbers !== false ? maskSheetPhoneNumbers(restoredSheet) : restoredSheet;
+            const sheet = maskNumbers ? maskSheetPhoneNumbers(restoredSheet) : restoredSheet;
             const { rows } = buildFormattedReportTable(sheet);
             const buffer = makeWorkbookBuffer(rows, "Campaign Report");
-            res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-            res.setHeader("Content-Disposition", 'attachment; filename="campaign-report.xlsx"');
-            return res.send(buffer);
+            return sendReportWorkbook(res, buffer, campaign.userId, req.user.role);
         }
         const report = campaign.recipientReport;
         if (!report?.uploadedAt || !report.records?.length) {
             return res.status(404).json({ success: false, message: "No recipient report has been published for this campaign." });
         }
 
-        const maskLegacyReport = req.user.role !== "Super Admin" && campaign.maskReportNumbers !== false;
+        const maskLegacyReport = req.user.role !== "Super Admin" && maskNumbers;
         const categoryByNumber = new Map(report.records.map((record) => [record.phoneNumber, record.category]));
         const orderedRows = [["S.No", "Phone Number", "Status"]];
         const categoryRows = [[
@@ -509,10 +527,7 @@ export const downloadRecipientReport = async (req, res) => {
         ];
         xlsx.utils.book_append_sheet(workbook, xlsx.utils.aoa_to_sheet(totalsRows), "Delivery Totals");
         const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
-        const safeTitle = String(campaign.campaignTitle || "campaign-report").replace(/[^a-z0-9_-]+/gi, "-");
-        res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        res.setHeader("Content-Disposition", `attachment; filename="${safeTitle}-report.xlsx"`);
-        return res.send(buffer);
+        return sendReportWorkbook(res, buffer, campaign.userId, req.user.role);
     } catch (error) {
         console.error("Download recipient report error:", error);
         return res.status(500).json({ success: false, message: "Failed to download recipient report." });
@@ -1220,6 +1235,7 @@ export const getCampaignById = async (req, res) => {
         }
 
         const isEditorView = req.query?.view === "editor" && isSuperAdmin;
+        const maskNumbers = shouldMaskReportNumbers(campaign);
         const needsDraftChunks = Boolean(isSuperAdmin && (campaign.spreadsheetRevision > 0 || !campaign.recipientEntries?.length));
         const needsPublishedChunks = Boolean(campaign.publishedSpreadsheet?.publishedAt && !isEditorView);
 
@@ -1247,7 +1263,7 @@ export const getCampaignById = async (req, res) => {
                 columns: publishedMeta?.columns || [],
                 rows: loadedPublishedRows || [],
             };
-            const restored = isSuperAdmin || campaign.maskReportNumbers === false
+            const restored = isSuperAdmin || !maskNumbers
                 ? await restorePublishedSheetPhones(campaign, sheetWithRows, storedDraft ?? undefined)
                 : sheetWithRows;
             campaign.publishedSpreadsheet.rows = restored.rows;
@@ -1281,7 +1297,7 @@ export const getCampaignById = async (req, res) => {
             }
         }
         if (!isSuperAdmin) {
-            const shouldMaskPublishedReport = Boolean(view.publishedSpreadsheet?.publishedAt) && view.maskReportNumbers !== false;
+            const shouldMaskPublishedReport = Boolean(view.publishedSpreadsheet?.publishedAt) && maskNumbers;
             if (shouldMaskPublishedReport) {
                 view.publishedSpreadsheet = maskSheetPhoneNumbers(view.publishedSpreadsheet);
                 if (Array.isArray(view.recipientReport?.records)) {
@@ -1856,6 +1872,7 @@ export const saveCampaignReport = async (req, res) => {
         campaign.campaignSummary.categories = categorySummaries;
 
         // Update recipient report records
+        campaign.maskReportNumbers ??= shouldMaskReportNumbers(campaign);
         campaign.recipientReport = {
             records: flatRecords,
             uploadedAt: new Date(),
@@ -1929,9 +1946,6 @@ async function saveFailureReport(req, res, campaign, session) {
     if (notes.length > 4000 || (mode === "publish" && !notes)) { const error = new Error("Enter a failure reason of 1 to 4000 characters before publishing."); error.statusCode = 400; throw error; }
     const entries = failureReportEntries(campaign);
     if (!entries.length) { const error = new Error("The original campaign contacts are unavailable. Review this campaign before publishing."); error.statusCode = 409; throw error; }
-    if (typeof req.body.maskReportNumbers === "boolean") {
-        campaign.maskReportNumbers = req.body.maskReportNumbers;
-    }
     campaign.draftReportNotes = notes;
     campaign.spreadsheetRevision = (campaign.spreadsheetRevision || 0) + 1;
     let refundInfo = null;
@@ -1975,7 +1989,7 @@ async function saveFailureReport(req, res, campaign, session) {
             };
         }
         const rawSheet = failureReportSheet(campaign, notes);
-        const sheet = campaign.maskReportNumbers !== false ? maskSheetPhoneNumbers(rawSheet) : rawSheet;
+        const sheet = campaign.maskReportNumbers ? maskSheetPhoneNumbers(rawSheet) : rawSheet;
         const publishedAt = new Date();
         campaign.status = "failed";
         campaign.publicStatus = "failed";
@@ -2040,9 +2054,9 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             });
         }
 
-        if (typeof req.body.maskReportNumbers === "boolean") {
-            campaign.maskReportNumbers = req.body.maskReportNumbers;
-        }
+        campaign.maskReportNumbers = typeof req.body.maskReportNumbers === "boolean"
+            ? req.body.maskReportNumbers
+            : shouldMaskReportNumbers(campaign);
         if (campaign.status === "failed") return await saveFailureReport(req, res, campaign, mongoSession);
         if (req.body.status === "failed") { const error = new Error("Select Failed on the campaign before preparing its failure report."); error.statusCode = 409; throw error; }
 
@@ -2110,7 +2124,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             if ([...knownIds].some((rowNumber) => !rowIds.has(rowNumber))) throw new Error("Keep existing recipient rows and their All indexes. Move rows into a category instead of deleting them.");
             if (saveMode === "publish") {
               const rawPublishedSheet = buildPublishedSheet(entries, sheetColumns, campaign.recipientCategoryReasons);
-              publishedSheet = campaign.maskReportNumbers !== false ? maskSheetPhoneNumbers(rawPublishedSheet) : rawPublishedSheet;
+              publishedSheet = campaign.maskReportNumbers ? maskSheetPhoneNumbers(rawPublishedSheet) : rawPublishedSheet;
             }
           } catch (error) { error.statusCode = 400; throw error; }
         }

@@ -44,11 +44,14 @@ function mockResponse() {
   const res = {
     statusCode: 200,
     body: null,
+    headers: {},
     status(code) {
       this.statusCode = code;
       return this;
     },
-    setHeader() {},
+    setHeader(name, value) {
+      this.headers[name.toLowerCase()] = value;
+    },
     send(data) {
       this.body = data;
       return this;
@@ -161,6 +164,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     createdCampaignId = res.body.data._id;
     const campaignInDb = await campaignModel.findById(createdCampaignId).lean();
     assert.equal(campaignInDb.totalRecipients, 100);
+    assert.equal(campaignInDb.maskReportNumbers, false);
     assert.equal(campaignInDb.creditsDeducted, 100);
     assert.equal(campaignInDb.category, "CAMPAIGN");
     assert.ok(campaignInDb.campaignCreditCharge, "campaignCreditCharge subdocument must exist");
@@ -259,6 +263,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
 
     await retryCreditController(updateCampaignRecipientsManagement, { walletIds: [userId] })(req, res);
     assert.equal(res.statusCode, 200, `Failed to update recipients: ${JSON.stringify(res.body)}`);
+    assert.equal(res.body.data.publishedSpreadsheet.rows[0].phoneNumber, submittedRecipients[0]);
     assert.ok(res.body.refundInfo, "refundInfo must be present");
     assert.equal(res.body.refundInfo.netRefundDelta, 10, "Must refund exactly 10 Campaign Credits (1 per rejected row)");
 
@@ -567,6 +572,10 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     await exportRecipientDraft({ user: superAdmin, params, body: {
       entries, excelColumns, cards: [{ key: entries[0].tabKey, label: "First category" }],
     } }, exportResponse);
+    const downloadDate = new Date().toLocaleDateString("sv-SE", { timeZone: "Asia/Kolkata" });
+    const reportDisposition = `attachment; filename="${user.username}_${downloadDate}.xlsx"`;
+    assert.equal(exportResponse.headers["content-disposition"], reportDisposition);
+    assert.equal(exportResponse.headers["access-control-expose-headers"], "Content-Disposition");
     const header = ["Outcome", "Batch", "Recipient Number"];
     const all = readSheet(exportResponse, "All recipients");
     assert.deepEqual(all[0], header);
@@ -574,7 +583,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.deepEqual(readSheet(exportResponse, "First category").slice(0, 2), all.slice(0, 2));
 
     const saved = mockResponse();
-    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries, excelColumns, spreadsheetRevision, saveMode: "draft" } }, saved);
+    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries, excelColumns, spreadsheetRevision, maskReportNumbers: true, saveMode: "draft" } }, saved);
     assert.equal(saved.statusCode, 200, JSON.stringify(saved.body));
     assert.equal(saved.body.data.publishedSpreadsheet.excelColumns, null);
 
@@ -592,6 +601,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.equal(published.body.refundInfo, null);
     const downloadResponse = mockResponse();
     await downloadRecipientReport({ user, params }, downloadResponse);
+    assert.equal(downloadResponse.headers["content-disposition"], reportDisposition);
     const publishedRows = readSheet(downloadResponse, "Campaign Report");
     assert.deepEqual(publishedRows[0], header);
     assert.deepEqual(publishedRows[1].slice(0, 2), ["Failed", "December"]);

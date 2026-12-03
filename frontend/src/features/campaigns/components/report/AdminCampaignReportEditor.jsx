@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { toast } from "@/components/ui/toast";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 import { dateTime, number, ownerName } from "@/lib/format";
-import { normalizeExcelColumns } from "@campaign-sheet";
+import { normalizeExcelColumns, shouldMaskReportNumbers } from "@campaign-sheet";
 import { buildCampaignReportPreview, summarizeReportOutcomes } from "../../lib/reportPreview";
 import PublishedSpreadsheetReport from "./PublishedSpreadsheetReport";
 import FailedCampaignReport from "./FailedCampaignReport";
@@ -45,7 +45,7 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
         recipientCategoryLabels: campaign.recipientCategoryLabels,
         recipientCategoryReasons: campaign.recipientCategoryReasons,
         reportNotes: sheet.notes,
-        maskReportNumbers: campaign.maskReportNumbers !== false,
+        maskReportNumbers: shouldMaskReportNumbers(campaign),
         saveMode: "publish",
         status: campaign.status === "failed" ? "failed" : "completed",
       });

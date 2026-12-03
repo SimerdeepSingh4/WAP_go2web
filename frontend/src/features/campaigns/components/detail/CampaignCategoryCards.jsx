@@ -46,13 +46,14 @@ import api from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { initialCampaignReportRows, originalCampaignEntries } from "../../../../../../shared/campaignContacts.js";
-import { BASE_COLUMNS, DEFAULT_REPORT_CATEGORY_LABELS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeCampaignReportDuplicates, normalizeDuplicateRows, reportCategoryRole, reportCategoryRoles } from "@campaign-sheet";
+import { BASE_COLUMNS, DEFAULT_REPORT_CATEGORY_LABELS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeCampaignReportDuplicates, normalizeDuplicateRows, reportCategoryRole, reportCategoryRoles, shouldMaskReportNumbers } from "@campaign-sheet";
 import { number, published } from "@/lib/format";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { useAuth } from "@/features/auth/hooks/useAuth";  
 import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "../../lib/draftStorage";
 import { buildReportCategoryEntries, countReportNumbers, findUnassignedReportRows, moveReportCategoryNumbers, validateReportCategoryNumbers } from "../../lib/reportCategoryNumbers";
 import { reportCreditPlan } from "../../lib/reportPreview";
+import { downloadReportWorkbook } from "../../lib/downloadReportWorkbook";
 import OriginalUploadPreview from "../report/OriginalUploadPreview";
 import ExcelColumnsDialog from "../report/ExcelColumnsDialog";
 
@@ -170,7 +171,7 @@ export default function CampaignCategoryCards({ campaign }) {
   const [cardLabels, setCardLabels] = useState(campaign.recipientCategoryLabels || {});
   // Keep explicit reasons from saved reports and older browser drafts.
   const [cardReasons, setCardReasons] = useState(campaign.recipientCategoryReasons);
-  const [maskNumbers, setMaskNumbers] = useState(campaign.maskReportNumbers !== false);
+  const [maskNumbers, setMaskNumbers] = useState(() => shouldMaskReportNumbers(campaign));
   const [excelColumns, setExcelColumns] = useState(campaign.excelColumns ?? null);
   const [savedRevision, setSavedRevision] = useState(campaign.spreadsheetRevision || 0);
   const [renameCard, setRenameCard] = useState(null);
@@ -578,12 +579,7 @@ export default function CampaignCategoryCards({ campaign }) {
           };
         }),
       }, { responseType: "blob" });
-      const url = URL.createObjectURL(response.data);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "campaign-recipients.xlsx";
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      downloadReportWorkbook(response);
     } catch (error) {
       let message = "Could not download Excel. Please try again.";
       try {

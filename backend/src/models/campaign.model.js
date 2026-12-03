@@ -4,7 +4,7 @@ import { messageTextFromHtml } from "../helpers/message.helper.js";
 import { campaignReference } from "../helpers/campaign-reference.js";
 import { CTA_LABEL_LIMIT } from "../../../shared/campaignCta.js";
 import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
-import { REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
+import { REPORT_DELIVERY_STATUSES, shouldMaskReportNumbers } from "../../../shared/campaignSpreadsheet.js";
 
 const campaignCreditChargeSchema = new mongoose.Schema({
     transactionId: { type: mongoose.Schema.Types.ObjectId, ref: "Transaction", required: true },
@@ -384,7 +384,7 @@ const campaignSchema = new mongoose.Schema(
         excelColumns: { type: [mongoose.Schema.Types.Mixed], default: null },
         spreadsheetRevision: { type: Number, default: 0 },
         draftReportNotes: { type: String, default: "", maxlength: 4000 },
-        maskReportNumbers: { type: Boolean, default: true },
+        maskReportNumbers: { type: Boolean, default() { return shouldMaskReportNumbers(this ?? {}); } },
         publishedSpreadsheet: { type: mongoose.Schema.Types.Mixed, default: null },
         recipientCategoryLabels: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
         recipientCategoryReasons: { type: mongoose.Schema.Types.Mixed, default: undefined },

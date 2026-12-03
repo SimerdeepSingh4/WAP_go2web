@@ -407,6 +407,12 @@ export function normalizeCampaignReportDuplicates(entries, campaign) {
   });
 }
 
+export function shouldMaskReportNumbers(campaign) {
+  if (typeof campaign.maskReportNumbers === "boolean") return campaign.maskReportNumbers;
+  // Older reports published without a saved preference used masking.
+  return Boolean(campaign.publishedSpreadsheet?.publishedAt || campaign.recipientReport?.uploadedAt);
+}
+
 export function maskReportPhoneNumber(value) {
   const raw = String(value ?? "").trim();
   if (!raw) return "";
