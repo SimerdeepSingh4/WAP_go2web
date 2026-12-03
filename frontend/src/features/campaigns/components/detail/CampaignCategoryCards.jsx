@@ -2,7 +2,6 @@ import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Users,
   CheckCircle2,
-  XCircle,
   Copy,
   Check,
   Plus,
@@ -10,13 +9,8 @@ import {
   FileSpreadsheet,
   Play,
   Loader2,
-  Pencil,
-  FolderPlus,
   RotateCcw,
   Wallet,
-  Info,
-  Send,
-  CircleAlert,
   ListChecks,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -46,7 +40,7 @@ import api from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { initialCampaignReportRows, originalCampaignEntries } from "../../../../../../shared/campaignContacts.js";
-import { BASE_COLUMNS, DEFAULT_REPORT_CATEGORY_LABELS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeCampaignReportDuplicates, normalizeDuplicateRows, reportCategoryRole, reportCategoryRoles, shouldMaskReportNumbers } from "@campaign-sheet";
+import { BASE_COLUMNS, DEFAULT_REPORT_CATEGORY_LABELS, DEFAULT_REPORT_CATEGORY_TITLES, MAX_REPORT_REASON_LENGTH, NO_REPORT_REASON, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeCampaignReportDuplicates, normalizeDuplicateRows, reportCategoryRole, reportCategoryRoles, shouldMaskReportNumbers } from "@campaign-sheet";
 import { number, published } from "@/lib/format";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { useAuth } from "@/features/auth/hooks/useAuth";  
@@ -56,6 +50,7 @@ import { reportCreditPlan } from "../../lib/reportPreview";
 import { downloadReportWorkbook } from "../../lib/downloadReportWorkbook";
 import OriginalUploadPreview from "../report/OriginalUploadPreview";
 import ExcelColumnsDialog from "../report/ExcelColumnsDialog";
+import ReportCategoryCard, { ReportCategoryNumbers } from "../report/ReportCategoryCard";
 
 const digits = (v) => String(v ?? "").replace(/\D/g, "") || String(v ?? "").trim();
 
@@ -65,14 +60,86 @@ function creditCaption(breakdown) {
 }
 
 const DELIVERY_STATUS_DETAILS = {
-  delivered: { icon: CheckCircle2, description: "Delivery was confirmed.", color: "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" },
-  sent: { icon: Send, description: "Sent and awaiting delivery confirmation.", color: "border-sky-200 text-sky-700 dark:border-sky-800 dark:text-sky-300" },
-  congestion: { icon: CircleAlert, description: "Delivery was affected by congestion.", color: "border-amber-200 text-amber-700 dark:border-amber-800 dark:text-amber-300" },
-  failed: { icon: XCircle, description: "The message failed to send or deliver.", color: "border-rose-200 text-rose-700 dark:border-rose-800 dark:text-rose-300" },
+  delivered: { description: "The message reached the recipient.", color: "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" },
+  sent: { description: "The message was sent. Delivery has yet to be confirmed.", color: "border-sky-200 text-sky-700 dark:border-sky-800 dark:text-sky-300" },
+  congestion: { description: "The network was busy.", color: "border-amber-200 text-amber-700 dark:border-amber-800 dark:text-amber-300" },
+  failed: { description: "The message could not be sent or delivered.", color: "border-rose-200 text-rose-700 dark:border-rose-800 dark:text-rose-300" },
 };
-const DELIVERY_STATUS_OPTIONS = REPORT_DELIVERY_STATUSES.map((value) => ({
-  value, label: `Status: ${formatReportDeliveryStatus(value)}`,
+const CATEGORY_DELIVERY_OPTIONS = REPORT_DELIVERY_STATUSES.map((value) => ({
+  value, label: formatReportDeliveryStatus(value), description: DELIVERY_STATUS_DETAILS[value].description,
 }));
+const DELIVERY_STATUS_OPTIONS = CATEGORY_DELIVERY_OPTIONS.map(({ value, label }) => ({
+  value, label: `Status: ${label}`,
+}));
+const CREDIT_STATUS_OPTIONS = [
+  { value: "keep", label: "Charged", description: "Keep the charge for these numbers." },
+  { value: "refund", label: "Refunded", description: "Return credits for these numbers when the report is published." },
+];
+
+function CategoryChoices({ name, title, options, value, onChange }) {
+  const descriptionId = `${name}-description`;
+  return (
+    <fieldset className="min-w-0" aria-describedby={descriptionId}>
+      <legend className="mb-2 text-xs font-semibold text-foreground">{title}</legend>
+      <div className="grid grid-cols-2 gap-2">
+        {options.map((option) => (
+          <label key={option.value} className="flex min-h-10 min-w-0 cursor-pointer items-center gap-2 rounded-lg border border-input bg-background px-2.5 py-2 text-xs font-medium transition-colors hover:border-primary/40 has-checked:border-primary/60 has-checked:bg-primary/5">
+            <input type="radio" name={name} value={option.value} checked={value === option.value}
+              onChange={() => onChange(option.value)} className="size-3.5 shrink-0 accent-primary" />
+            <span className="wrap-anywhere">{option.label}</span>
+          </label>
+        ))}
+      </div>
+      <p id={descriptionId} className="mt-1.5 text-xs leading-4 text-muted-foreground">
+        {options.find((option) => option.value === value)?.description}
+      </p>
+    </fieldset>
+  );
+}
+
+const DEFAULT_FAILURE_NOTES = {
+  wrong: "The phone number is incorrect.",
+  non_whatsapp: "This number is not on WhatsApp.",
+  duplicate: "This number was on the list more than once.",
+};
+const NOTE_PRESETS = {
+  failed: [...Object.values(DEFAULT_FAILURE_NOTES), "This number blocked messages from us.", "The messaging service could not send this message."],
+  sent: ["The message was sent. We don't know if it arrived yet.", "The message was sent. We did not get a delivery update."],
+  congestion: ["The network was busy.", "Too many messages were sent at once.", "The message is waiting to be sent."],
+};
+
+function CategoryNoteField({ card, status, value, onChange, hasNumbers, disabled }) {
+  const presets = NOTE_PRESETS[status];
+  if (!presets) return null;
+
+  const id = `note-${card.key}`;
+  const needsNote = status === "failed" && hasNumbers && (!value.trim() || value.trim() === NO_REPORT_REASON);
+  return (
+    <div className="space-y-1.5">
+      <label htmlFor={id} className="block text-xs font-medium text-foreground">Note for campaign creator<span className="sr-only"> for {card.title}</span></label>
+      <div className="flex min-w-0 items-stretch overflow-hidden rounded-lg border border-input bg-card focus-within:border-ring focus-within:ring-2 focus-within:ring-ring/20">
+        <Input id={id} className="h-auto min-h-9! flex-1 rounded-none border-0 bg-transparent! px-3 text-base! focus-visible:ring-0 sm:text-sm!"
+          value={value} onChange={(event) => onChange(event.target.value)} maxLength={MAX_REPORT_REASON_LENGTH}
+          placeholder="Write what happened" disabled={disabled}
+          aria-describedby={needsNote ? `${id}-warning` : undefined} />
+        <Select value={presets.includes(value) ? value : null} onValueChange={(preset) => preset && onChange(preset)} disabled={disabled}>
+          <SelectTrigger
+            size="sm"
+            aria-label={`Choose a preset for ${card.title}`}
+            className={"h-auto! min-h-9! shrink-0 gap-1 rounded-none! border-0 border-l border-border! bg-muted/40! px-2.5 text-xs! font-medium text-muted-foreground shadow-none " +
+              "hover:bg-muted! hover:text-foreground focus-visible:bg-muted! focus-visible:text-foreground focus-visible:ring-0 aria-expanded:bg-muted! aria-expanded:text-foreground"}
+          >
+            <span>Presets</span>
+          </SelectTrigger>
+          <SelectContent align="end" alignItemWithTrigger={false}>
+            {presets.map((preset) => <SelectItem key={preset} value={preset} className="text-xs">{preset}</SelectItem>)}
+          </SelectContent>
+        </Select>
+      </div>
+      {needsNote && <p id={`${id}-warning`} className="text-xs text-amber-700 dark:text-amber-300">Add a short note so the campaign creator knows why these numbers failed. You can still save the report.</p>}
+    </div>
+  );
+}
 
 const MAX_CATEGORY_NAME_LENGTH = 80;
 
@@ -80,7 +147,7 @@ const DEFAULT_CARDS = [
   {
     key: "delivered",
     label: DEFAULT_REPORT_CATEGORY_LABELS.delivered,
-    title: "Delivered / valid",
+    title: DEFAULT_REPORT_CATEGORY_TITLES.delivered,
     description: "Successfully delivered messages to recipient",
     defaultBilling: "keep",
     defaultStatus: "delivered",
@@ -88,7 +155,7 @@ const DEFAULT_CARDS = [
   {
     key: "duplicate",
     label: DEFAULT_REPORT_CATEGORY_LABELS.duplicate,
-    title: "Duplicates",
+    title: DEFAULT_REPORT_CATEGORY_TITLES.duplicate,
     description: "Duplicate numbers detected in submission",
     defaultBilling: "refund",
     defaultStatus: "failed",
@@ -96,7 +163,7 @@ const DEFAULT_CARDS = [
   {
     key: "wrong",
     label: DEFAULT_REPORT_CATEGORY_LABELS.wrong,
-    title: "Wrong numbers",
+    title: DEFAULT_REPORT_CATEGORY_TITLES.wrong,
     description: "Invalid format, wrong country code or wrong number",
     defaultBilling: "refund",
     defaultStatus: "failed",
@@ -104,7 +171,7 @@ const DEFAULT_CARDS = [
   {
     key: "non_whatsapp",
     label: DEFAULT_REPORT_CATEGORY_LABELS.non_whatsapp,
-    title: "Not on WhatsApp",
+    title: DEFAULT_REPORT_CATEGORY_TITLES.non_whatsapp,
     description: "Numbers not registered on WhatsApp",
     defaultBilling: "refund",
     defaultStatus: "failed",
@@ -373,6 +440,22 @@ export default function CampaignCategoryCards({ campaign }) {
     return stats;
   }, [cardTexts, cardBillings, cardStatuses, allCards, duplicateKey, duplicateValidation, knownNumbers, slotsOutsideDuplicates, refundableNumbers]);
 
+  const recipientCategoryReasons = useMemo(() => {
+    const reasons = { ...cardReasons };
+    for (const card of allCards) {
+      const { status } = cardStats[card.key];
+      if (!NOTE_PRESETS[status]) continue;
+      const saved = reasons[card.key];
+      const defaultNote = status === "failed" ? DEFAULT_FAILURE_NOTES[reportCategoryRole(card.label)] : undefined;
+      reasons[card.key] = { ...saved, [status]: saved?.[status] ?? defaultNote ?? "" };
+    }
+    return reasons;
+  }, [allCards, cardStats, cardReasons]);
+
+  const handleChangeCardNote = (key, status, value) => {
+    setCardReasons((previous) => ({ ...previous, [key]: { ...previous?.[key], [status]: value } }));
+  };
+
   /* ---------------- 7. Auto-Sync Textarea Handler ---------------- */
   const handleCardTextChange = (cardKey, newText) => {
     setCardTexts((prev) => moveReportCategoryNumbers(prev, cardKey, newText, {
@@ -429,14 +512,16 @@ export default function CampaignCategoryCards({ campaign }) {
   const [newCatName, setNewCatName] = useState("");
   const [newCatBilling, setNewCatBilling] = useState("refund");
   const [newCatStatus, setNewCatStatus] = useState("failed");
-  const [newCatStatusTouched, setNewCatStatusTouched] = useState(false);
+  const addCategoryButton = useRef(null);
+  const categoryNameInput = useRef(null);
+  const addedCategoryField = useRef(null);
   const newCategoryError = categoryNameError(newCatName, allCards);
 
   const handleOpenCreateCategory = () => {
+    addedCategoryField.current = null;
     setNewCatName("");
     setNewCatBilling("refund");
     setNewCatStatus("failed");
-    setNewCatStatusTouched(false);
     setCreateCategoryModalOpen(true);
   };
 
@@ -444,8 +529,10 @@ export default function CampaignCategoryCards({ campaign }) {
   const [isStarting, setIsStarting] = useState(false);
 
   /* ---------------- 11. Create New Category ---------------- */
-  const handleCreateCategory = () => {
-    if (newCategoryError) return;
+  const handleCreateCategory = (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    if (newCategoryError || isSaving) return;
     const trimmed = newCatName.trim();
     const key = `custom_${Date.now()}`;
     const statusLabel = formatReportDeliveryStatus(newCatStatus);
@@ -460,10 +547,7 @@ export default function CampaignCategoryCards({ campaign }) {
     setCardBillings((prev) => ({ ...prev, [key]: newCatBilling }));
     setCardStatuses((prev) => ({ ...prev, [key]: newCatStatus }));
     setCardTexts((prev) => ({ ...prev, [key]: "" }));
-    setNewCatName("");
-    setNewCatBilling("refund");
-    setNewCatStatus("failed");
-    setNewCatStatusTouched(false);
+    addedCategoryField.current = `numbers-${key}`;
     setCreateCategoryModalOpen(false);
     toast.add({
       title: `Created category "${trimmed}"`,
@@ -567,7 +651,7 @@ export default function CampaignCategoryCards({ campaign }) {
       const response = await api.post(`/campaigns/${campaign._id}/recipient-report/export`, {
         entries: currentEntries, spreadsheetColumns: campaign.spreadsheetColumns, excelColumns,
         customTabs: customCards, recipientCategoryLabels: cardLabels,
-        recipientCategoryReasons: cardReasons,
+        recipientCategoryReasons,
         originalEntries: originalUploadedNumbers.map(({ rowNumber, phoneNumber }) => ({ rowNumber, phoneNumber })),
         cards: allCards.map((card) => {
           const billingAction = cardBillings[card.key] || card.defaultBilling || "keep";
@@ -599,7 +683,7 @@ export default function CampaignCategoryCards({ campaign }) {
         entries: currentEntries,
         customTabs: customCards,
         recipientCategoryLabels: cardLabels,
-        recipientCategoryReasons: cardReasons,
+        recipientCategoryReasons,
         maskReportNumbers: maskNumbers,
         saveMode,
         spreadsheetRevision: savedRevision,
@@ -742,7 +826,7 @@ export default function CampaignCategoryCards({ campaign }) {
                 <DialogFooter showCloseButton className="-m-5 mt-0 rounded-b-2xl p-4" />
               </DialogContent>
             </Dialog>
-            <Button type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory} disabled={isSaving}><Plus className="size-3.5" /> Add category</Button>
+            <Button ref={addCategoryButton} type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory} disabled={isSaving}><Plus className="size-3.5" /> Add category</Button>
           </div>
         </div>
         {allCards.map((card) => {
@@ -755,79 +839,69 @@ export default function CampaignCategoryCards({ campaign }) {
           const fieldId = `numbers-${card.key}`;
           const hasIneligibleRefunds = categoriesWithIneligibleRefunds.has(card.key);
           const hasErrors = stat.errorCount > 0 || hasIneligibleRefunds;
-          return <section key={card.key} className="overflow-hidden rounded-xl border border-border bg-card">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
-              <div className="flex min-w-0 items-center gap-2"><Button type="button" variant="ghost" size="icon-xs" disabled={isSaving} aria-label={"Rename " + title} title="Rename category" className="shrink-0 text-muted-foreground hover:text-foreground" onClick={() => { setRenameCard(card.key); setRenameValue(title); }}><Pencil className="size-3" /></Button><h3 className="text-sm font-medium text-foreground" title={card.description}>{title}</h3><span className="rounded-md bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground tabular-nums">{number(stat.phoneNumbers.length)}</span></div>
-              <div className="flex items-center gap-1"><Button type="button" variant="ghost" size="xs" onClick={() => handleCopyText(card.key, text, card.label)} disabled={!text.trim()} aria-label={"Copy " + title + " for Excel"}>{copiedCard === card.key ? <Check className="size-3" /> : <Copy className="size-3" />}{copiedCard === card.key ? "Copied" : "Copy"}</Button>{isCustom && <Button type="button" variant="ghost" size="icon-xs" onClick={() => handleDeleteCategory(card.key, card.label)} disabled={isSaving} aria-label={"Delete " + title} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></Button>}</div>
-            </div>
-            <div className="space-y-3 p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <label htmlFor={fieldId} className="text-[11px] text-muted-foreground">Phone numbers<span className="sr-only"> for {title}</span></label>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Select
-                    value={stat.status}
-                    items={DELIVERY_STATUS_OPTIONS}
-                    onValueChange={(nextValue) => {
-                      if (nextValue && nextValue !== stat.status) handleChangeCardStatus(card.key, nextValue);
-                    }}
-                    disabled={isSaving}
-                  >
-                    <SelectTrigger
-                      aria-label={"Delivery status for " + title}
-                      size="sm"
-                      className={`h-8 min-w-32 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${statusColor || "border-input text-foreground"}`}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end" alignItemWithTrigger={false}>
-                      {REPORT_DELIVERY_STATUSES.map((status) => <SelectItem key={status} value={status} className="text-xs">{formatReportDeliveryStatus(status)}</SelectItem>)}
-                    </SelectContent>
-                  </Select>
-                  <Select
-                    value={stat.billing}
-                    items={[
-                      { value: "keep", label: "Charged" },
-                      { value: "refund", label: "Refunded" },
-                    ]}
-                    onValueChange={(nextValue) => {
-                      if (nextValue && nextValue !== stat.billing) handleToggleCardBilling(card.key);
-                    }}
-                    disabled={isSaving}
-                  >
-                    <SelectTrigger
-                      aria-label={"Credit status for " + title}
-                      size="sm"
-                      className={"h-8 min-w-34 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 " + (isRefund ? "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" : "border-input text-foreground")}
-                    >
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent align="end" alignItemWithTrigger={false}>
-                      <SelectItem value="keep" className="text-xs">Charged</SelectItem>
-                      <SelectItem value="refund" className="text-xs">Refunded</SelectItem>
-                    </SelectContent>
-                  </Select>
-                </div>
+          return <ReportCategoryCard key={card.key} title={title} description={card.description} count={stat.phoneNumbers.length} fieldId={fieldId}
+            renameDisabled={isSaving} onRename={() => { setRenameCard(card.key); setRenameValue(title); }}
+            actions={<>
+              <Button type="button" variant="ghost" size="xs" onClick={() => handleCopyText(card.key, text, card.label)} disabled={!text.trim()} aria-label={"Copy " + title + " for Excel"}>{copiedCard === card.key ? <Check className="size-3" /> : <Copy className="size-3" />}{copiedCard === card.key ? "Copied" : "Copy"}</Button>
+              {isCustom && <Button type="button" variant="ghost" size="icon-xs" onClick={() => handleDeleteCategory(card.key, card.label)} disabled={isSaving} aria-label={"Delete " + title} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></Button>}
+            </>}
+            controls={<>
+              <Select
+                value={stat.status}
+                items={DELIVERY_STATUS_OPTIONS}
+                onValueChange={(nextValue) => {
+                  if (nextValue && nextValue !== stat.status) handleChangeCardStatus(card.key, nextValue);
+                }}
+                disabled={isSaving}
+              >
+                <SelectTrigger
+                  aria-label={"Delivery status for " + title}
+                  size="sm"
+                  className={`h-8 min-w-32 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 ${statusColor || "border-input text-foreground"}`}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end" alignItemWithTrigger={false}>
+                  {REPORT_DELIVERY_STATUSES.map((status) => <SelectItem key={status} value={status} className="text-xs">{formatReportDeliveryStatus(status)}</SelectItem>)}
+                </SelectContent>
+              </Select>
+              <Select
+                value={stat.billing}
+                items={CREDIT_STATUS_OPTIONS}
+                onValueChange={(nextValue) => {
+                  if (nextValue && nextValue !== stat.billing) handleToggleCardBilling(card.key);
+                }}
+                disabled={isSaving}
+              >
+                <SelectTrigger
+                  aria-label={"Credit status for " + title}
+                  size="sm"
+                  className={"h-8 min-w-34 rounded-lg px-2.5 text-[11px] font-medium shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/20 " + (isRefund ? "border-emerald-200 text-emerald-700 dark:border-emerald-800 dark:text-emerald-300" : "border-input text-foreground")}
+                >
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent align="end" alignItemWithTrigger={false}>
+                  {CREDIT_STATUS_OPTIONS.map(({ value, label }) => <SelectItem key={value} value={value} className="text-xs">{label}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </>}
+          >
+            <ReportCategoryNumbers id={fieldId} value={text}
+              onChange={(event) => handleCardTextChange(card.key, event.target.value)}
+              disabled={isSaving} hasErrors={hasErrors}
+            />
+            {hasErrors && (
+              <div id={`${fieldId}-errors`} className="space-y-1 text-xs text-destructive">
+                {hasIneligibleRefunds && <p>Set this category to Charged to keep rows added after upload.</p>}
+                {stat.errors.length > 0 && <ul className="space-y-1">
+                  {stat.errors.map(({ lineNumber, message }) => <li key={lineNumber}>Line {lineNumber} · {message}</li>)}
+                </ul>}
+                {stat.errorCount > stat.errors.length && <p>{number(stat.errorCount - stat.errors.length)} more invalid lines.</p>}
               </div>
-              <textarea
-                data-slot="textarea" id={fieldId} rows={5} value={text}
-                onChange={(event) => handleCardTextChange(card.key, event.target.value)}
-                disabled={isSaving} spellCheck={false} autoCorrect="off" autoCapitalize="none" inputMode="numeric"
-                placeholder="Enter one number per line, 10 to 12 digits each"
-                aria-invalid={hasErrors || undefined}
-                aria-describedby={hasErrors ? `${fieldId}-errors` : undefined}
-                className="block h-36 min-h-28 max-h-64 w-full resize-y overflow-y-auto rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs leading-6 text-foreground outline-none transition-colors placeholder:font-sans placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-60 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/20"
-              />
-              {hasErrors && (
-                <div id={`${fieldId}-errors`} className="space-y-1 text-xs text-destructive">
-                  {hasIneligibleRefunds && <p>Set this category to Charged to keep rows added after upload.</p>}
-                  {stat.errors.length > 0 && <ul className="space-y-1">
-                    {stat.errors.map(({ lineNumber, message }) => <li key={lineNumber}>Line {lineNumber} · {message}</li>)}
-                  </ul>}
-                  {stat.errorCount > stat.errors.length && <p>{number(stat.errorCount - stat.errors.length)} more invalid lines.</p>}
-                </div>
-              )}
-            </div>
-          </section>;
+            )}
+            <CategoryNoteField card={card} status={stat.status} value={recipientCategoryReasons[card.key]?.[stat.status] ?? ""}
+              onChange={(value) => handleChangeCardNote(card.key, stat.status, value)} hasNumbers={stat.phoneNumbers.length > 0} disabled={isSaving} />
+          </ReportCategoryCard>;
         })}
       </div>
 
@@ -852,7 +926,7 @@ export default function CampaignCategoryCards({ campaign }) {
         <DialogContent className="gap-5 rounded-2xl p-5 sm:max-w-sm">
           <DialogHeader className="gap-1.5 pr-6">
             <DialogTitle className="text-base font-semibold leading-6">Rename category</DialogTitle>
-            <DialogDescription className="text-xs leading-5">Shown in the published report.</DialogDescription>
+            <DialogDescription className="text-xs leading-5">This name appears in the Excel report.</DialogDescription>
           </DialogHeader>
           <div className="space-y-2">
             <label htmlFor="category-name" className="block text-xs font-medium text-foreground">Category name</label>
@@ -877,132 +951,41 @@ export default function CampaignCategoryCards({ campaign }) {
         </DialogContent>
       </Dialog>
       <Dialog open={createCategoryModalOpen} onOpenChange={setCreateCategoryModalOpen}>
-        <DialogContent className="max-h-[calc(100dvh-2rem)] gap-0 overflow-y-auto rounded-2xl p-0 shadow-xl sm:max-w-[480px] [&>[data-slot=dialog-close]]:right-4 [&>[data-slot=dialog-close]]:top-4">
-          <DialogHeader className="gap-4 px-5 pt-6 pr-14 sm:px-6 sm:pr-14">
-            <div className="flex size-10 items-center justify-center rounded-xl border border-primary/15 bg-primary/5 text-primary">
-              <FolderPlus className="size-5" aria-hidden="true" />
-            </div>
-            <div className="space-y-1.5">
-              <DialogTitle className="text-lg font-semibold leading-6 tracking-tight">Add category</DialogTitle>
-              <DialogDescription className="text-sm leading-5">
-                Organize numbers and choose delivery status and credit billing.
-              </DialogDescription>
-            </div>
+        <DialogContent
+          initialFocus={categoryNameInput}
+          finalFocus={() => document.getElementById(addedCategoryField.current) || addCategoryButton.current}
+          className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-md [&>[data-slot=dialog-close]]:right-3 [&>[data-slot=dialog-close]]:top-3"
+        >
+          <DialogHeader className="shrink-0 gap-1.5 border-b border-border px-5 pt-4 pb-3 pr-12">
+            <DialogTitle className="text-base font-semibold leading-6">Add category</DialogTitle>
+            <DialogDescription className="text-xs leading-5">The category name appears in the report and Excel.</DialogDescription>
           </DialogHeader>
-
-          <div className="space-y-6 px-5 py-6 sm:px-6">
-            <div className="space-y-2">
-              <label htmlFor="new-category-name" className="block text-sm font-medium text-foreground">Category name</label>
-              <Input
-                id="new-category-name"
-                placeholder="e.g. Server timeout"
-                aria-invalid={Boolean(newCatName && newCategoryError)}
-                aria-describedby={newCatName && newCategoryError ? "new-category-name-error" : undefined}
-                autoComplete="off"
-                value={newCatName}
-                onChange={(e) => setNewCatName(e.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.nativeEvent.isComposing) {
-                    event.preventDefault();
-                    event.stopPropagation();
-                    handleCreateCategory();
-                  }
-                }}
-                className="h-11 rounded-lg bg-background px-3 focus-visible:ring-2 focus-visible:ring-ring/20"
-              />
-              {newCatName && newCategoryError && <p id="new-category-name-error" className="text-xs text-destructive">{newCategoryError}</p>}
+          <form className="flex min-h-0 flex-col" onSubmit={handleCreateCategory}>
+            <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
+              <div className="space-y-2">
+                <label htmlFor="new-category-name" className="block text-xs font-semibold text-foreground">Category name</label>
+                <Input
+                  id="new-category-name"
+                  ref={categoryNameInput}
+                  placeholder="e.g. Awaiting confirmation"
+                  autoComplete="off"
+                  maxLength={MAX_CATEGORY_NAME_LENGTH}
+                  value={newCatName}
+                  onChange={(event) => setNewCatName(event.target.value)}
+                  aria-invalid={Boolean(newCatName && newCategoryError) || undefined}
+                  aria-describedby={newCatName && newCategoryError ? "new-category-name-error" : undefined}
+                  className="h-10 bg-background px-3 [@media(forced-colors:none)]:focus-visible:outline-none! focus-visible:ring-1 focus-visible:ring-ring aria-invalid:ring-0 aria-invalid:focus-visible:border-destructive aria-invalid:focus-visible:ring-1 aria-invalid:focus-visible:ring-destructive"
+                />
+                {newCatName && newCategoryError && <p id="new-category-name-error" role="alert" className="text-xs text-destructive">{newCategoryError}</p>}
+              </div>
+              <CategoryChoices name="new-category-status" title="Delivery status" options={CATEGORY_DELIVERY_OPTIONS} value={newCatStatus} onChange={setNewCatStatus} />
+              <CategoryChoices name="new-category-billing" title="Credit status" options={CREDIT_STATUS_OPTIONS} value={newCatBilling} onChange={setNewCatBilling} />
             </div>
-
-            <fieldset>
-              <legend className="mb-3 text-sm font-medium text-foreground">Delivery status</legend>
-              <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
-                {REPORT_DELIVERY_STATUSES.map((value) => {
-                  const { description, icon: Icon } = DELIVERY_STATUS_DETAILS[value];
-                  const title = formatReportDeliveryStatus(value);
-                  return (
-                    <label key={value} className="relative cursor-pointer">
-                      <input
-                        type="radio"
-                        name="new-category-status"
-                        value={value}
-                        checked={newCatStatus === value}
-                        onChange={() => {
-                          setNewCatStatus(value);
-                          setNewCatStatusTouched(true);
-                        }}
-                        aria-label={title}
-                        aria-describedby={`new-category-status-${value}-description`}
-                        className="peer sr-only"
-                      />
-                      <span className="flex h-full flex-col rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/30 peer-checked:border-primary peer-checked:bg-primary/5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring/30 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background">
-                        <span className="mb-2.5 flex items-center justify-between" aria-hidden="true">
-                          <Icon className={`size-5 ${newCatStatus === value ? "text-primary" : "text-muted-foreground"}`} />
-                          <span className={`flex size-4 items-center justify-center rounded-full border ${newCatStatus === value ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"}`}>
-                            {newCatStatus === value && <Check className="size-2.5" strokeWidth={3} />}
-                          </span>
-                        </span>
-                        <span className="text-sm font-semibold text-foreground">{title}</span>
-                        <span id={`new-category-status-${value}-description`} className="mt-1 text-xs leading-5 text-muted-foreground">{description}</span>
-                      </span>
-                    </label>
-                  );
-                })}
-              </div>
-            </fieldset>
-
-            <fieldset>
-              <legend className="mb-3 text-sm font-medium text-foreground">Credit status</legend>
-              <div className="grid grid-cols-1 gap-3 min-[400px]:grid-cols-2">
-                {[
-                  { value: "refund", title: "Refunded", description: "Return credits to the creator’s wallet.", icon: RotateCcw },
-                  { value: "keep", title: "Charged", description: "Keep these numbers billed as delivery.", icon: Wallet },
-                ].map(({ value, title, description, icon: Icon }) => (
-                  <label key={value} className="relative cursor-pointer">
-                    <input
-                      type="radio"
-                      name="new-category-billing"
-                      value={value}
-                      checked={newCatBilling === value}
-                      onChange={() => {
-                        setNewCatBilling(value);
-                        if (!newCatStatusTouched) {
-                          setNewCatStatus(value === "refund" ? "failed" : "delivered");
-                        }
-                      }}
-                      aria-label={title}
-                      aria-describedby={`new-category-billing-${value}-description`}
-                      className="peer sr-only"
-                    />
-                    <span className="flex h-full flex-col rounded-xl border border-border bg-card p-3.5 transition-colors hover:border-primary/40 hover:bg-muted/30 peer-checked:border-primary peer-checked:bg-primary/5 peer-focus-visible:ring-2 peer-focus-visible:ring-ring/30 peer-focus-visible:ring-offset-2 peer-focus-visible:ring-offset-background">
-                      <span className="mb-2.5 flex items-center justify-between" aria-hidden="true">
-                        <Icon className={`size-5 ${newCatBilling === value ? "text-primary" : "text-muted-foreground"}`} />
-                        <span className={`flex size-4 items-center justify-center rounded-full border ${newCatBilling === value ? "border-primary bg-primary text-primary-foreground" : "border-input bg-background"}`}>
-                          {newCatBilling === value && <Check className="size-2.5" strokeWidth={3} />}
-                        </span>
-                      </span>
-                      <span className="text-sm font-semibold text-foreground">{title}</span>
-                      <span id={`new-category-billing-${value}-description`} className="mt-1 text-xs leading-5 text-muted-foreground">{description}</span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </fieldset>
-
-            <p className="flex items-start gap-2 text-xs leading-5 text-muted-foreground">
-              <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              Credits are updated when you publish the report.
-            </p>
-          </div>
-
-          <DialogFooter className="m-0 flex-row justify-end gap-2.5 rounded-none border-border bg-muted/25 px-5 py-4 sm:px-6">
-            <Button type="button" variant="outline" className="h-10 px-4" onClick={() => setCreateCategoryModalOpen(false)}>
-              Cancel
-            </Button>
-            <Button type="button" className="h-10 gap-2 px-4" onClick={handleCreateCategory} disabled={Boolean(newCategoryError)}>
-              <Plus className="size-4" aria-hidden="true" />
-              Create category
-            </Button>
-          </DialogFooter>
+            <DialogFooter className="m-0 shrink-0 flex-row justify-end gap-2 rounded-none border-border bg-muted/25 px-5 py-3">
+              <Button type="button" size="sm" variant="ghost" onClick={() => setCreateCategoryModalOpen(false)}>Cancel</Button>
+              <Button type="submit" size="sm" disabled={Boolean(newCategoryError) || isSaving}>Add category</Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
 

@@ -12,7 +12,7 @@ import { notifyUser, notifyRole, notifyReseller } from "../services/socket.servi
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
 import CampaignSpreadsheetChunk from "../models/campaignSpreadsheet.model.js";
-import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES, shouldMaskReportNumbers } from "../../../shared/campaignSpreadsheet.js";
+import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, buildFormattedReportTable, formatReportDeliveryStatus, reportCategoryTitles, REPORT_DELIVERY_STATUSES, shouldMaskReportNumbers } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
@@ -432,6 +432,7 @@ export const exportRecipientDraft = async (req, res) => {
         const reasons = recipientCategoryReasons === undefined ? campaign.recipientCategoryReasons : normalizeReportCategoryReasons(recipientCategoryReasons);
         const reportEntries = usesCampaignCredits(campaign) ? entries : normalizeCampaignReportDuplicates(entries, { customRecipientTabs: customTabs, recipientCategoryLabels });
         const sheet = buildPublishedSheet(reportEntries, spreadsheetColumns, reasons);
+        sheet.categoryTitles = reportCategoryTitles(customTabs, recipientCategoryLabels);
         const workbook = xlsx.utils.book_new();
         const names = new Set();
         const append = (label, rows, firstColumnWidth = 10) => {
@@ -2285,6 +2286,7 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
             await saveSpreadsheetRows(campaign._id, "published", publishedSheet.rows, mongoSession);
             campaign.publishedSpreadsheet = {
                 columns: publishedSheet.columns, excelColumns, status: campaign.status, notes: campaign.draftReportNotes, publishedAt, publishedBy: req.user._id,
+                categoryTitles: reportCategoryTitles(campaign.customRecipientTabs, campaign.recipientCategoryLabels),
                 spreadsheetRevision: campaign.spreadsheetRevision,
                 summary: {
                     total: entries.length, delivered: entries.filter((row) => ["delivered", "read"].includes(row.status)).length,

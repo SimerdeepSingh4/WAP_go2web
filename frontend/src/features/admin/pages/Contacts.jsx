@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, Di
 import { toast } from "@/components/ui/toast";
 import { QueryState, DataTable, Pager } from "../../dashboard/components/shared";
 import { useAdminQuery, useAdminMutation } from "../hooks/useAdmin";
-import { dateTime } from "../../../lib/format";
+import { dateTime, number } from "../../../lib/format";
 import api from "@/api/client";
 import { useSearchParams } from "react-router";
 import { useContactFolderPage, useContactFolderDetail } from "../hooks/useContactFolders";
@@ -25,12 +25,14 @@ export default function Contacts() {
   const [deletingFolder, setDeletingFolder] = useState(null);
   const [search, setSearch] = useState("");
   const [folderPage, setFolderPage] = useState(1);
-  const [folderSearch, setFolderSearch] = useState("");
+  const [contactPage, setContactPage] = useState(1);
+  const [contactSort, setContactSort] = useState(null);
+  const [searchQuery, setSearchQuery] = useState("");
   useEffect(() => {
-    const timer = window.setTimeout(() => setFolderSearch(search.trim()), 250);
+    const timer = window.setTimeout(() => setSearchQuery(search.trim()), 250);
     return () => window.clearTimeout(timer);
   }, [search]);
-  const foldersQuery = useContactFolderPage(folderPage, folderSearch, showingFolders);
+  const foldersQuery = useContactFolderPage(folderPage, searchQuery, showingFolders);
   const folderDetailQuery = useContactFolderDetail(activeFolderId);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [file, setFile] = useState(null);
@@ -40,7 +42,13 @@ export default function Contacts() {
   const fileInputRef = useRef(null);
 
   const contactFilters = { owned: "true", ...(activeFolderId ? { groupId: activeFolderId } : { saved: "true" }) };
-  const contactsQuery = useAdminQuery("contacts", contactFilters, !showingFolders);
+  const contactsQuery = useAdminQuery("contacts", {
+    ...contactFilters,
+    page: contactPage,
+    limit: 25,
+    search: searchQuery || undefined,
+    ...(contactSort && { sortBy: contactSort.key, sortDirection: contactSort.direction === 1 ? "asc" : "desc" }),
+  }, !showingFolders);
   const deleteMutation = useAdminMutation("deleteContact", "Whitelist number removed", () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ["contact-folders"] }); });
   const deleteFolderMutation = useAdminMutation("deleteFolder", "Folder deleted", () => {
     if (activeFolderId === deletingFolder?._id) setParams({});
@@ -49,18 +57,33 @@ export default function Contacts() {
   });
 
   const contacts = contactsQuery.data?.contacts || contactsQuery.data?.data || [];
+  const contactPagination = contactsQuery.data?.pagination;
+  const totalContacts = contactPagination?.total ?? contacts.length;
   const activeFolder = folderDetailQuery.data;
   const folderTitle = activeFolder?.sourceUserId?.username || activeFolder?.name;
   const visibleFolders = foldersQuery.data?.data || [];
   const folderPagination = foldersQuery.data?.pagination;
-  const changeSearch = (value) => { setSearch(value); setFolderPage(1); };
-  const openFolder = (id) => { setSearch(""); setFolderEditor(null); setParams({ folder: id }); };
-  const backToFolders = () => { setSearch(""); setFolderEditor(null); setParams({}); };
-  const rows = contacts.filter((c) => {
-    if (activeFolderId && String(c.groupId?._id || c.groupId || "") !== activeFolderId) return false;
-    const text = `${c.name || ""} ${c.phoneNumber || ""} ${c.email || ""} ${c.company || ""} ${c.groupId?.name || ""}`.toLowerCase();
-    return text.includes(search.toLowerCase());
-  });
+  function changeSearch(value) {
+    setSearch(value);
+    setFolderPage(1);
+    setContactPage(1);
+  }
+
+  function changeContactSort(sort) {
+    setContactSort(sort);
+    setContactPage(1);
+  }
+
+  function changeView(nextParams) {
+    changeSearch("");
+    setSearchQuery("");
+    setContactSort(null);
+    setFolderEditor(null);
+    setParams(nextParams);
+  }
+
+  const openFolder = (id) => changeView({ folder: id });
+  const backToFolders = () => changeView({});
 
   const handleFileChange = (e) => {
     const selected = e.target.files?.[0];
@@ -93,7 +116,7 @@ export default function Contacts() {
       });
       setImportResult(response.data);
       if (response.data.summary?.group?.id) openFolder(response.data.summary.group.id);
-      contactsQuery.refetch();
+      queryClient.invalidateQueries({ queryKey: ["admin"], predicate: ({ queryKey }) => queryKey[2] === "contacts" });
       queryClient.invalidateQueries({ queryKey: ["contact-folders"] });
       toast.add({
         title: "Import completed",
@@ -260,7 +283,7 @@ export default function Contacts() {
             {!showingFolders && (
               <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                 <Users className="size-3" />
-                {rows.length} {rows.length === 1 ? "whitelist number" : "whitelist numbers"}
+                {number(totalContacts)} {totalContacts === 1 ? "whitelist number" : "whitelist numbers"}
               </span>
             )}
             {activeFolder?.sourceUserId?.role && (
@@ -276,6 +299,7 @@ export default function Contacts() {
               ? `Saved numbers from ${folderTitle}'s campaigns.`
               : "Saved whitelist numbers."}
           </p>
+          {activeFolder?.contactLimit && <p className="mt-0.5 text-xs text-muted-foreground">Folder limit {number(activeFolder.contactLimit)} numbers</p>}
         </div>
 
         {/* Action buttons */}
@@ -285,7 +309,7 @@ export default function Contacts() {
               variant="outline"
               size="sm"
               onClick={handleExportCSV}
-              disabled={!rows.length}
+              disabled={!contacts.length}
               className="h-8.5 gap-1.5 text-xs font-medium"
             >
               <Download className="size-3.5" />
@@ -320,6 +344,7 @@ export default function Contacts() {
             <Input
               className="h-8.5 pl-8 pr-8 text-xs bg-card"
               placeholder={showingFolders ? "Search users, resellers or saved numbers..." : "Search saved numbers, names, emails..."}
+              maxLength={100}
               value={search}
               onChange={(e) => changeSearch(e.target.value)}
             />
@@ -342,7 +367,7 @@ export default function Contacts() {
               variant="ghost"
               size="sm"
               className="h-8.5 text-xs"
-              onClick={() => { setSearch(""); setParams({ view: "all" }); }}
+              onClick={() => changeView({ view: "all" })}
             >
               All numbers
             </Button>
@@ -375,17 +400,21 @@ export default function Contacts() {
       </QueryState> : <QueryState
         query={contactsQuery}
         empty={!contacts.length}
-        emptyTitle="No whitelist numbers found"
-        emptyDescription="Add numbers manually, import a file, or save tracked numbers from a campaign."
+        emptyTitle={searchQuery ? "No matching whitelist numbers" : "No whitelist numbers found"}
+        emptyDescription={searchQuery ? "Try a different name, phone number, or email." : "Add numbers manually, import a file, or save tracked numbers from a campaign."}
       >
         <DataTable
           key={activeFolderId || "all"}
           caption="Whitelist Numbers Table"
-          rows={rows}
+          rows={contacts}
           columns={activeFolderId ? columns.filter((column) => column.key !== "group") : columns}
-          emptyTitle="No matching whitelist numbers"
+          paginated={false}
+          sort={contactSort}
+          onSortChange={changeContactSort}
           compact={true}
         />
+        {contactPagination?.totalPages > 1 && <Pager page={contactPagination.page} totalPages={contactPagination.totalPages} total={contactPagination.total}
+          onChange={setContactPage} disabled={contactsQuery.isFetching} />}
       </QueryState>}
 
       <Dialog open={Boolean(deleting)} onOpenChange={(open) => { if (!open && !deleteMutation.isPending) setDeleting(null); }}>

@@ -26,6 +26,7 @@ const groupSchema = new mongoose.Schema(
             type: Number,
             default: 0,
         },
+        contactRevision: { type: Number, default: 0, select: false },
         isDeleted: {
             type: Boolean,
             default: false,

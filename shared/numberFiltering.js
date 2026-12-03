@@ -1,4 +1,5 @@
 import { campaignRecipientError, campaignRecipientLines } from "./campaignRecipients.js";
+import { reportCategoryRole } from "./campaignSpreadsheet.js";
 
 export const MAX_FILTERING_ROWS = 100_000;
 export const MAX_FILTERING_CATEGORIES = 24;
@@ -11,12 +12,20 @@ export const FILTERING_RESULT_CATEGORIES = Object.freeze([
 ]);
 export const LEGACY_FILTERING_CATEGORY = Object.freeze({ id: "returned", label: "Returned numbers" });
 export const FILTERING_STATUS_LABELS = Object.freeze({
-    SUBMITTED: "Submitted",
+    SUBMITTED: "Pending",
     IN_REVIEW: "In review",
     PUBLISHED: "Results published",
     CLOSED: "Closed",
 });
 export const FILTERING_STATUSES = Object.freeze(Object.keys(FILTERING_STATUS_LABELS));
+
+export function isFilteringCategoryLabel(label) {
+    return Boolean(label) && label.length <= MAX_FILTERING_CATEGORY_LABEL && !/[\u0000-\u001f\u007f]/.test(label);
+}
+
+export function isFilteringDuplicateCategory(label) {
+    return reportCategoryRole(label) === "duplicate";
+}
 
 export function parseFilteringRows(input) {
     const result = { rows: [], enteredCount: 0, invalidCount: 0, invalidEntries: [], duplicatesCount: 0, error: "" };
@@ -74,9 +83,8 @@ export function matchCategorizedFilteringResults(categories, submittedRows) {
         return { ...result, error: `Use up to ${MAX_FILTERING_CATEGORIES} result categories.` };
     }
 
-    const presets = new Map(FILTERING_RESULT_CATEGORIES.map(category => [category.id, category.label]));
+    const categoryLabels = new Map(FILTERING_RESULT_CATEGORIES.map(({ id, label }) => [id, label]));
     const ids = new Set(["all"]);
-    const labels = new Set([...presets.values()].map(label => label.toLowerCase()));
     let inputLength = 0;
     for (const category of categories) {
         if (!category || typeof category.id !== "string" || !/^[a-z][a-z0-9-]{0,63}$/.test(category.id)
@@ -84,18 +92,22 @@ export function matchCategorizedFilteringResults(categories, submittedRows) {
             return { ...result, error: "Each result category needs a unique identifier, a name and a list of numbers." };
         }
         const label = category.label.trim();
-        const preset = presets.get(category.id);
-        if (!label || label.length > MAX_FILTERING_CATEGORY_LABEL || /[\u0000-\u001f\u007f]/.test(label)
-            || (preset ? label !== preset : labels.has(label.toLowerCase()))) {
+        if (!isFilteringCategoryLabel(label)) {
             return { ...result, error: `Use a unique category name of up to ${MAX_FILTERING_CATEGORY_LABEL} characters.` };
         }
         ids.add(category.id);
-        labels.add(label.toLowerCase());
-        if (!preset) result.categories.push({ id: category.id, label });
+        categoryLabels.set(category.id, label);
         inputLength += category.numbers.length;
     }
-    if (result.categories.length > MAX_FILTERING_CATEGORIES) return { ...result, error: `Use up to ${MAX_FILTERING_CATEGORIES} result categories.` };
+    if (categoryLabels.size > MAX_FILTERING_CATEGORIES) return { ...result, error: `Use up to ${MAX_FILTERING_CATEGORIES} result categories.` };
+    if (new Set(Array.from(categoryLabels.values(), label => label.toLowerCase())).size !== categoryLabels.size) {
+        return { ...result, error: `Use a unique category name of up to ${MAX_FILTERING_CATEGORY_LABEL} characters.` };
+    }
+    if ([...categoryLabels.values()].filter(isFilteringDuplicateCategory).length > 1) {
+        return { ...result, error: "Use one Duplicates category. Rename the other category to continue." };
+    }
     if (inputLength > MAX_FILTERING_ROWS * 14) return { ...result, error: "The combined result lists are too large for this request." };
+    result.categories = Array.from(categoryLabels, ([id, label]) => ({ id, label }));
 
     const available = new Map();
     for (const row of submittedRows) {
@@ -112,7 +124,7 @@ export function matchCategorizedFilteringResults(categories, submittedRows) {
         if (parsed.error) return { ...result, error: parsed.error };
         const issues = [...parsed.invalidEntries];
         result.invalidCount += parsed.invalidCount;
-        const repeats = category.id === "duplicates";
+        const repeats = isFilteringDuplicateCategory(categoryLabels.get(category.id));
         for (const row of parsed.rows) {
             const pool = available.get(row.phoneNumber);
             if (pool && pool.start < pool.end && (!repeats || pool.end > 1)) {
@@ -125,7 +137,7 @@ export function matchCategorizedFilteringResults(categories, submittedRows) {
             result.invalidCount++;
             if (issues.length < 10) {
                 const message = !pool ? "This number was not submitted."
-                    : repeats ? "Only extra submitted occurrences belong in Duplicates."
+                    : repeats ? `Only extra submitted occurrences belong in ${categoryLabels.get(category.id)}.`
                     : "Every submitted occurrence of this number is already assigned.";
                 issues.push({ lineNumber: row.rowNumber, message });
             }

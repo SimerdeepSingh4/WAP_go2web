@@ -2,6 +2,7 @@ import groupModel from "../models/group.model.js";
 import contactModel from "../models/contact.model.js";
 import userModel from "../models/user.model.js";
 import mongoose from "mongoose";
+import { MAX_CONTACTS_PER_FOLDER, writeContactFolder } from "../services/contact-folder.service.js";
 
 const sourceUserPopulation = { path: "sourceUserId", select: "username email role resellerId", populate: { path: "resellerId", select: "username" } };
 
@@ -131,7 +132,7 @@ export const getGroupById = async (req, res) => {
         const group = await groupModel.findOne({ _id: req.params.id, userId: req.user._id, isDeleted: false }).populate(sourceUserPopulation);
         if (!group) return res.status(404).json({ success: false, message: "Folder not found." });
         const totalContacts = await contactModel.countDocuments({ groupId: group._id });
-        return res.json({ success: true, data: { ...group.toObject(), totalContacts } });
+        return res.json({ success: true, data: { ...group.toObject(), totalContacts, contactLimit: MAX_CONTACTS_PER_FOLDER } });
     } catch (error) {
         console.error("Get folder error:", error);
         return res.status(500).json({ success: false, message: "Unable to load this folder." });
@@ -167,17 +168,18 @@ export const deleteGroup = async (req, res) => {
 
         // Ungrouped numbers leave the per-folder unique index. This preserves
         // numbers shared by two folders when both folders are deleted.
-        await contactModel.updateMany({ groupId: group._id, adminSaved: true }, { $set: { savedToContacts: true } });
-        await contactModel.updateMany({ groupId: group._id }, { $set: { groupId: null, adminSaved: false } });
-        group.isDeleted = true;
-        group.deletedAt = new Date();
-        await group.save();
+        await writeContactFolder({ groupId: group._id }, async ({ session }) => {
+            await contactModel.updateMany({ groupId: group._id, adminSaved: true }, { $set: { savedToContacts: true } }, { session });
+            await contactModel.updateMany({ groupId: group._id }, { $set: { groupId: null, adminSaved: false } }, { session });
+            await groupModel.updateOne({ _id: group._id }, { $set: { isDeleted: true, deletedAt: new Date() } }, { session });
+        });
 
         return res.status(200).json({
             success: true,
             message: `Group "${group.name}" deleted successfully`,
         });
     } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         console.error("DeleteGroup error:", error);
         return res.status(500).json({
             message: "Failed to delete group",

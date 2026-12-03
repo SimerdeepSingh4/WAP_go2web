@@ -3,6 +3,39 @@ import groupModel from "../models/group.model.js";
 import contactModel from "../models/contact.model.js";
 import { normalizeTrackedPhone, parseTrackedPhones } from "../helpers/recipient-tracking.js";
 
+export const MAX_CONTACTS_PER_FOLDER = 100_000;
+
+export async function writeContactFolder({ groupId, newFolder }, write) {
+    if (!groupId && !newFolder) return write({ folder: null, session: null, checkCapacity: () => {} });
+
+    return mongoose.connection.transaction(async (session) => {
+        // Serialize writes to the same folder before counting its contacts.
+        const folder = newFolder
+            ? await new groupModel(newFolder).save({ session })
+            : await groupModel.findOneAndUpdate({ _id: groupId, isDeleted: false },
+                { $inc: { contactRevision: 1 } }, { session, returnDocument: "after" });
+        if (!folder) throw Object.assign(new Error("Folder not found."), { statusCode: 404 });
+
+        const contacts = { groupId: folder._id };
+        const checkCapacity = async (additions) => {
+            if (!additions) return;
+            const count = await contactModel.countDocuments(contacts).session(session);
+            const available = Math.max(0, MAX_CONTACTS_PER_FOLDER - count);
+            if (additions <= available) return;
+
+            const limit = MAX_CONTACTS_PER_FOLDER.toLocaleString("en-IN");
+            const message = available
+                ? `This folder has room for ${available.toLocaleString("en-IN")} more numbers. Its limit is ${limit}.`
+                : `This folder has reached the ${limit}-number limit. Remove numbers or choose another folder.`;
+            throw Object.assign(new Error(message), { statusCode: 409 });
+        };
+        const result = await write({ folder, session, checkCapacity });
+        const totalContacts = await contactModel.countDocuments(contacts).session(session);
+        await groupModel.updateOne({ _id: folder._id }, { $set: { totalContacts } }, { session });
+        return result;
+    });
+}
+
 export async function saveCampaignContactFolder(adminId, sourceUserId, username, phoneNumbers) {
     const numbers = parseTrackedPhones(phoneNumbers);
     const name = String(username || "Campaign user").trim().slice(0, 100) || "Campaign user";
@@ -55,29 +88,25 @@ export async function saveContactFolder(adminId, body = {}) {
             { upsert: true, returnDocument: "after", runValidators: true },
         );
     }
-    const existing = await contactModel.find({ groupId: folder._id }).select("phoneNumber").lean();
-    const selected = new Set(numbers);
-    const existingIds = existing.filter((contact) => selected.has(normalizeTrackedPhone(contact.phoneNumber))).map((contact) => contact._id);
-    if (existingIds.length) {
-        await contactModel.updateMany({ _id: { $in: existingIds }, userId: adminId }, { $set: { savedToContacts: true } });
-    }
-    const seen = new Set(existing.map((contact) => normalizeTrackedPhone(contact.phoneNumber)));
-    const pending = numbers.filter((number) => !seen.has(number));
-    let addedCount = 0;
-    if (pending.length) {
-        try {
+    return writeContactFolder({ groupId: folder._id }, async ({ session, checkCapacity }) => {
+        const existing = await contactModel.find({ groupId: folder._id }).select("phoneNumber").session(session).lean();
+        const selected = new Set(numbers);
+        const existingIds = existing.filter((contact) => selected.has(normalizeTrackedPhone(contact.phoneNumber))).map((contact) => contact._id);
+        const seen = new Set(existing.map((contact) => normalizeTrackedPhone(contact.phoneNumber)));
+        const pending = numbers.filter((number) => !seen.has(number));
+        await checkCapacity(pending.length);
+        if (existingIds.length) {
+            await contactModel.updateMany({ _id: { $in: existingIds }, userId: adminId }, { $set: { savedToContacts: true } }, { session });
+        }
+        let addedCount = 0;
+        if (pending.length) {
             const result = await contactModel.bulkWrite(pending.map((phoneNumber) => ({ updateOne: {
                 filter: { groupId: folder._id, phoneNumber },
                 update: { $set: { savedToContacts: true }, $setOnInsert: { userId: adminId, groupId: folder._id, phoneNumber, adminSaved: true } },
                 upsert: true,
-            } })), { ordered: false });
+            } })), { ordered: false, session });
             addedCount = result.upsertedCount;
-        } catch (error) {
-            if (!error.writeErrors?.length || error.writeErrors.some((entry) => entry.code !== 11000)) throw error;
-            addedCount = error.result?.upsertedCount || 0;
         }
-    }
-    const totalContacts = await contactModel.countDocuments({ groupId: folder._id });
-    await groupModel.updateOne({ _id: folder._id }, { $set: { totalContacts } });
-    return { folder: { _id: folder._id, name: folder.name }, addedCount, skippedCount: numbers.length - addedCount };
+        return { folder: { _id: folder._id, name: folder.name }, addedCount, skippedCount: numbers.length - addedCount };
+    });
 }

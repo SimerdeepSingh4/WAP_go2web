@@ -56,8 +56,9 @@ const contactSchema = new mongoose.Schema(
     }
 );
 
-// Compound index for fast lookup of a user's contacts
-contactSchema.index({ userId: 1, groupId: 1 });
+// Supports folder lookups and newest-first pagination without sorting the entire folder.
+contactSchema.index({ userId: 1, groupId: 1, createdAt: -1, _id: -1 });
+contactSchema.index({ userId: 1, createdAt: -1, _id: -1 });
 contactSchema.index({ userId: 1, phoneNumber: 1 });
 // Only new admin saves participate, so legacy duplicate contacts do not prevent
 // creating the index. It also protects retries from multiple open admin tabs.

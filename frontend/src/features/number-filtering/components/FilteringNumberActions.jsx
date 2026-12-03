@@ -2,7 +2,7 @@ import { Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 
-export default function FilteringNumberActions({ numbers, fileName }) {
+export default function FilteringNumberActions({ numbers, fileName, copyLabel = "Copy", compact = false }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(numbers);
@@ -23,8 +23,8 @@ export default function FilteringNumberActions({ numbers, fileName }) {
 
   return (
     <div className="flex flex-wrap gap-2">
-      <Button type="button" variant="outline" size="sm" readOnlySafe disabled={!numbers} onClick={copy}>
-        <Copy aria-hidden="true" />Copy
+      <Button type="button" variant={compact ? "ghost" : "outline"} size={compact ? "xs" : "sm"} readOnlySafe disabled={!numbers} onClick={copy}>
+        <Copy aria-hidden="true" className={compact ? "size-3" : undefined} />{copyLabel}
       </Button>
       {fileName && <Button type="button" variant="outline" size="sm" readOnlySafe disabled={!numbers} onClick={download}>
         <Download aria-hidden="true" />Download TXT

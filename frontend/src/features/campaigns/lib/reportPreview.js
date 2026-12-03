@@ -82,3 +82,10 @@ export function summarizeReportOutcomes(rows, publishedRows) {
   }
   return [...groups.values()].sort((a, b) => b.count - a.count);
 }
+
+export function countMissingFailureReasons(rows) {
+  return rows.filter((row) => (
+    formatReportDeliveryStatus(row.values?.status || row.status) === "Failed"
+    && formatReportReason(row.values?.category, row) === NO_REPORT_REASON
+  )).length;
+}

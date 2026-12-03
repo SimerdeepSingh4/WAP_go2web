@@ -11,6 +11,20 @@ export const DEFAULT_REPORT_CATEGORY_LABELS = Object.freeze({
   non_whatsapp: "Not on WhatsApp Numbers",
 });
 
+export const DEFAULT_REPORT_CATEGORY_TITLES = Object.freeze({
+  delivered: "Delivered / valid",
+  duplicate: "Duplicates",
+  wrong: "Wrong numbers",
+  non_whatsapp: "Not on WhatsApp",
+});
+
+export function reportCategoryTitles(customTabs, labels) {
+  const tabs = Array.isArray(customTabs) ? customTabs : [];
+  const customTitles = Object.fromEntries(tabs.filter((tab) => typeof tab?.key === "string" && typeof tab.label === "string")
+    .map(({ key, label }) => [key, label]));
+  return { ...DEFAULT_REPORT_CATEGORY_TITLES, ...customTitles, ...labels };
+}
+
 const reportCategoryAliases = new Map([
   ["delivered", "delivered"], ["delivered / valid", "delivered"], ["delivered / valid numbers", "delivered"],
   ["duplicate", "duplicate"], ["duplicates", "duplicate"], ["duplicate number", "duplicate"], ["duplicate numbers", "duplicate"],
@@ -80,12 +94,20 @@ export function formatReportDeliveryStatus(value) {
 
 /** Format the delivery reason, including category labels on older failed reports. */
 export function formatReportReason(value, row) {
-  const rowStatus = String(row?.values?.status || row?.status || "").trim().toLowerCase();
+  const rowStatus = reportRowStatus(row);
   if (!REPORT_REASON_STATUSES.includes(rowStatus) && rowStatus !== "not_sent" && rowStatus !== "not sent") return NO_REPORT_REASON;
   if (typeof row?.deliveryReason === "string") return row.deliveryReason.trim() || NO_REPORT_REASON;
   if (rowStatus === "sent") return NO_REPORT_REASON;
   const raw = String(value ?? row?.category ?? "").trim();
   return FAILURE_REASON_ALIASES.get(raw.toLowerCase()) || raw || NO_REPORT_REASON;
+}
+
+function reportRowStatus(row) {
+  return String(row?.values?.status || row?.status || "").trim().toLowerCase();
+}
+
+function reportReasonIsNote(row) {
+  return typeof row?.deliveryReason === "string" && REPORT_REASON_STATUSES.includes(reportRowStatus(row));
 }
 
 export function normalizeReportCategoryReasons(value) {
@@ -117,8 +139,16 @@ export function formatReportCreditStatus(value) {
 export function formatReportCellValue(column, value, row) {
   const field = column?.field || column?.id;
   if (field === "status") return formatReportDeliveryStatus(value || row?.status);
-  if (field === "category") return formatReportReason(value, row);
+  if (field === "category") {
+    if (reportRowStatus(row) === "sent" || reportReasonIsNote(row)) return NO_REPORT_REASON;
+    return formatReportReason(value, row);
+  }
   if (field === "billingAction") return formatReportCreditStatus(value || row?.billingAction);
+  if (field === "notes") {
+    const notes = String(value ?? row?.notes ?? "").trim();
+    const reason = reportReasonIsNote(row) ? row.deliveryReason.trim() : "";
+    return [notes, reason === NO_REPORT_REASON ? "" : reason].filter(Boolean).join("\n") || NO_REPORT_REASON;
+  }
   if (typeof value === "boolean") return value ? "Yes" : "No";
   return value ?? "";
 }
@@ -161,6 +191,7 @@ export function normalizeExcelColumns(layout, columns) {
 /** Build formatted headers and row matrices for report exports. */
 export function buildFormattedReportTable(sheet, layout = sheet?.excelColumns) {
   const columns = sheet?.columns || [];
+  const categoryTitles = sheet?.categoryTitles || {};
   const source = new Map(columns.map((column) => [column.id, column]));
   const visible = normalizeExcelColumns(layout, columns).filter(({ hidden }) => !hidden);
   const header = visible.map(({ label }) => label);
@@ -168,6 +199,19 @@ export function buildFormattedReportTable(sheet, layout = sheet?.excelColumns) {
     if (id === EXCEL_ROW_COLUMN_ID) return (row) => row?.rowNumber ?? "";
     if (text !== undefined) return () => text;
     const column = source.get(id);
+    if ((column?.field || id) === "category") {
+      return (row) => {
+        const tabKey = row?.tabKey;
+        const title = Object.hasOwn(categoryTitles, tabKey) ? categoryTitles[tabKey] : undefined;
+        const savedName = String(row?.values?.[id] || row?.category || "").trim();
+        // Older sheets saved the category label without a snapshot of the box titles.
+        if (typeof title === "string" && title.trim()) return title.trim();
+        if (Object.hasOwn(DEFAULT_REPORT_CATEGORY_TITLES, tabKey) && (!savedName || reportCategoryRole(savedName) === tabKey)) {
+          return DEFAULT_REPORT_CATEGORY_TITLES[tabKey];
+        }
+        return savedName || NO_REPORT_REASON;
+      };
+    }
     return (row) => formatReportCellValue(column, row?.values?.[id], row);
   });
   const formatRow = (row) => formatters.map((format) => format(row));

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BASE_COLUMNS, maskReportPhoneNumber } from "../../../../../shared/campaignSpreadsheet.js";
-import { buildCampaignReportPreview, reportCreditPlan, summarizeReportOutcomes } from "./reportPreview.js";
+import { buildCampaignReportPreview, countMissingFailureReasons, reportCreditPlan, summarizeReportOutcomes } from "./reportPreview.js";
 import { normalizeDuplicateRows } from "../../../../../shared/campaignSpreadsheet.js";
 
 test("duplicates refer to the first permanent index, preserving row order and manual notes on repeated saves", () => {
@@ -72,6 +72,20 @@ test("review groups changed delivery, credit and reason outcomes by permanent ro
     { count: 2, status: "Sent", credit: "Charged", reason: "" },
     { count: 1, status: "Failed", credit: "Refunded", reason: "Customer opted out" },
   ]);
+});
+
+test("review warns for failed rows with blank reasons, even if they have a category name or another note", () => {
+  const { rows } = buildCampaignReportPreview({
+    category: "CAMPAIGN",
+    recipientCategoryReasons: { wrong: { failed: "", sent: "" }, custom_1: { failed: "Blocked by the recipient" } },
+    recipientEntries: [
+      { rowNumber: 1, tabKey: "wrong", category: "Wrong Numbers", status: "failed", notes: "Already listed in row 2." },
+      { rowNumber: 2, tabKey: "wrong", category: "Wrong Numbers", status: "sent" },
+      { rowNumber: 3, tabKey: "custom_1", status: "failed" },
+      { rowNumber: 4, category: "Not on WhatsApp", status: "failed" },
+    ],
+  }).publishedSpreadsheet;
+  assert.equal(countMissingFailureReasons(rows), 1);
 });
 
 test("review uses saved campaign rows, names, formulas and notes instead of an older publication", () => {

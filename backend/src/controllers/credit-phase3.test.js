@@ -608,7 +608,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.match(publishedRows[1][2], /X/);
   });
 
-  await t.test("Sent and Congestion persist through draft, publication and Excel exports", async () => {
+  await t.test("Excel exports show box titles and notes after draft save and publication", async () => {
     const params = { id: createdCampaignId };
     const editor = mockResponse();
     await getCampaignById({ user: superAdmin, params, query: { view: "editor" } }, editor);
@@ -622,8 +622,14 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
       return card ? { ...row, status: card.deliveryStatus, tabKey: card.key, category: card.label } : row;
     });
     const customTabs = [...customRecipientTabs, ...cards];
+    const recipientCategoryLabels = { custom_sent: "Sent to customer" };
+    const sentNote = "The message was sent. We don't know if it arrived yet.";
+    const congestionNote = "The network was busy.";
+    const recipientCategoryReasons = { custom_sent: { sent: sentNote }, custom_congestion: { congestion: congestionNote } };
     const saved = mockResponse();
-    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries, customTabs, excelColumns: null, spreadsheetRevision, saveMode: "draft" } }, saved);
+    await updateCampaignRecipientsManagement({ user: superAdmin, params, body: {
+      entries, customTabs, recipientCategoryLabels, recipientCategoryReasons, excelColumns: null, spreadsheetRevision, saveMode: "draft",
+    } }, saved);
     assert.equal(saved.statusCode, 200, JSON.stringify(saved.body));
 
     const reloaded = mockResponse();
@@ -641,7 +647,8 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.deepEqual(categoryRows.slice(1).map((row) => row.slice(2)), [["Sent", "Charged"], ["Congestion", "Refunded"]]);
     const recipientRows = xlsx.utils.sheet_to_json(workbook.Sheets["All recipients"], { header: 1 });
     assert.equal(recipientRows[0][3], "Failure Reason");
-    assert.deepEqual(recipientRows.find(([rowNumber]) => rowNumber === 1).slice(2, 4), ["Sent", "\u2014"]);
+    assert.deepEqual(recipientRows.find(([rowNumber]) => rowNumber === 1).slice(2), ["Sent", "Sent to customer", "Charged", sentNote]);
+    assert.deepEqual(recipientRows.find(([rowNumber]) => rowNumber === 11).slice(2), ["Congestion", "Busy network", "Refunded", congestionNote]);
 
     const published = mockResponse();
     await updateCampaignRecipientsManagement({ user: superAdmin, params, body: { entries: draft.recipientEntries, spreadsheetRevision: draft.spreadsheetRevision, saveMode: "publish" } }, published);
@@ -656,8 +663,8 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     const publishedBook = xlsx.read(downloaded.body, { type: "buffer" });
     const reportRows = xlsx.utils.sheet_to_json(publishedBook.Sheets["Campaign Report"], { header: 1 });
     assert.equal(reportRows[0][3], "Failure Reason");
-    assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 1).slice(2, 4), ["Sent", "\u2014"]);
-    assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 11).slice(2, 4), ["Congestion", "Busy network"]);
+    assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 1).slice(2), ["Sent", "Sent to customer", "Charged", sentNote]);
+    assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 11).slice(2), ["Congestion", "Busy network", "Refunded", congestionNote]);
   });
 
   await t.test("button campaign debits round up and settlements use the same saved prices", async () => {

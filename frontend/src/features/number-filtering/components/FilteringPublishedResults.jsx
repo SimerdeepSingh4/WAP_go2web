@@ -5,31 +5,27 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { DataTable, FilterSelect, SearchBox } from "@/features/dashboard/components/shared";
 import { number } from "@/lib/format";
-import { FILTERING_RESULT_CATEGORIES, LEGACY_FILTERING_CATEGORY, parseFilteringRows } from "../../../../../shared/numberFiltering.js";
+import { isFilteringDuplicateCategory } from "../../../../../shared/numberFiltering.js";
+import { getPublishedFilteringResults } from "../lib/filteringEditor";
+import FilteringExcelButton from "./FilteringExcelButton";
 import FilteringNumberActions from "./FilteringNumberActions";
 
-const tones = { valid: "success", duplicates: "info", wrong: "danger", "not-on-whatsapp": "warning" };
+const tones = { valid: "success", wrong: "danger", "not-on-whatsapp": "warning" };
 const mobileLayout = { primary: "phoneNumber", featured: ["category"] };
 
-export default function FilteringPublishedResults({ request, onEdit }) {
+export default function FilteringPublishedResults({ request, onEdit, draft, exportDisabled }) {
   const heading = useRef(null);
   const { hash } = useLocation();
+  const headingId = draft ? "filtering-requester-preview" : "published-results";
   useEffect(() => {
-    if (hash === "#published-results") {
+    if (hash === "#published-results" && !draft) {
       heading.current?.focus({ preventScroll: true });
       heading.current?.scrollIntoView({ block: "start" });
     }
-  }, [hash]);
+  }, [hash, draft]);
   const [category, setCategory] = useState("all");
   const [search, setSearch] = useState("");
-  const result = useMemo(() => {
-    if (request.publishedResults) return request.publishedResults;
-    const rows = parseFilteringRows(request.publishedNumbers || "").rows;
-    return {
-      categories: [...FILTERING_RESULT_CATEGORIES, ...(rows.length ? [LEGACY_FILTERING_CATEGORY] : [])],
-      rows: rows.map(row => ({ ...row, category: LEGACY_FILTERING_CATEGORY.id })),
-    };
-  }, [request.publishedResults, request.publishedNumbers]);
+  const result = useMemo(() => getPublishedFilteringResults(request), [request]);
   const summary = useMemo(() => {
     const counts = new Map();
     for (const row of result.rows) counts.set(row.category, (counts.get(row.category) || 0) + 1);
@@ -47,28 +43,26 @@ export default function FilteringPublishedResults({ request, onEdit }) {
     { key: "rowNumber", label: "Submitted row", render: row => <span className="tabular-nums">{number(row.rowNumber)}</span> },
     { key: "phoneNumber", label: "Phone number", render: row => <span className="font-mono">{row.phoneNumber}</span> },
     { key: "category", label: "Result category", render: row => (
-      <Badge variant="outline" className="portal-status h-auto whitespace-normal" data-tone={tones[row.category] || "neutral"}>
+      <Badge variant="outline" className="portal-status h-auto whitespace-normal" data-tone={isFilteringDuplicateCategory(labels.get(row.category)) ? "info" : tones[row.category] || "neutral"}>
         {labels.get(row.category) || "Returned numbers"}
       </Badge>
     ) },
   ];
 
   return (
-    <section className="filtering-result-view min-w-0 space-y-4" aria-labelledby="published-results">
+    <section className="filtering-result-view min-w-0 space-y-4" aria-labelledby={headingId}>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 id="published-results" ref={heading} tabIndex={-1} className="scroll-mt-20 text-base font-semibold">Published results</h2>
+          <h2 id={headingId} ref={heading} tabIndex={-1} className="scroll-mt-20 text-base font-semibold">{draft ? "Requester preview" : "Published results"}</h2>
           <p className="mt-1 text-xs text-muted-foreground">
             {number(result.rows.length)} of {number(request.submittedRowCount)} submitted rows categorized
             {unclassified > 0 && <> · {number(unclassified)} without a category</>}
           </p>
         </div>
-        {onEdit && (
-          <Button variant="outline" size="sm" onClick={onEdit} className="h-8 gap-1.5 text-xs">
-            <Pencil className="size-3.5" />
-            Edit results
-          </Button>
-        )}
+        <div className="flex flex-wrap gap-2">
+          <FilteringExcelButton id={request.id} draft={draft} disabled={exportDisabled} />
+          {onEdit && <Button variant="outline" size="sm" onClick={onEdit}><Pencil />Edit results</Button>}
+        </div>
       </header>
       <div className="grid grid-cols-2 gap-2 sm:grid-cols-[repeat(auto-fit,minmax(9rem,1fr))]">
         {summary.map(item => (
@@ -91,7 +85,7 @@ export default function FilteringPublishedResults({ request, onEdit }) {
         </div>
         <DataTable
           key={`${activeCategory}:${keyword}`}
-          caption="Published filtering results"
+          caption={draft ? "Filtering report preview" : "Published filtering results"}
           rows={rows}
           columns={columns}
           mobile={mobileLayout}

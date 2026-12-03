@@ -10,7 +10,7 @@ import { toast } from "@/components/ui/toast";
 import UserAvatar from "@/features/accounts/components/UserAvatar";
 import { dateTime, number, ownerName } from "@/lib/format";
 import { normalizeExcelColumns, shouldMaskReportNumbers } from "@campaign-sheet";
-import { buildCampaignReportPreview, summarizeReportOutcomes } from "../../lib/reportPreview";
+import { buildCampaignReportPreview, countMissingFailureReasons, summarizeReportOutcomes } from "../../lib/reportPreview";
 import PublishedSpreadsheetReport from "./PublishedSpreadsheetReport";
 import FailedCampaignReport from "./FailedCampaignReport";
 
@@ -29,6 +29,12 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
   ), [sheet, campaign.status, publishedRows]);
   const creditDelta = (sheet?.summary.creditsRefunded || 0) - (campaign.refundAccounting?.settled ?? campaign.campaignSummary?.creditsRefunded ?? 0);
   const missingFailureReason = campaign.status === "failed" && !sheet?.notes?.trim();
+  const missingRecipientReasons = useMemo(() => (
+    sheet && campaign.status !== "failed" ? countMissingFailureReasons(sheet.rows) : 0
+  ), [sheet, campaign.status]);
+  const recipientReasonWarning = missingRecipientReasons === 1
+    ? "1 failed recipient is missing a note. You can add it in Edit report or publish as is."
+    : `${number(missingRecipientReasons)} failed recipients are missing a note. You can add it in Edit report or publish as is.`;
   const publishedAt = campaign.publishedSpreadsheet?.publishedAt;
   const justPublished = publishedRevision === (campaign.spreadsheetRevision || 0);
   const publishLabel = canRepublish ? "Republish report" : "Publish report";
@@ -106,13 +112,14 @@ export default function AdminCampaignReportEditor({ campaign, base, isRefreshing
             {outcomes.map(({ status, credit, reason, count }) => (
               <li key={JSON.stringify([status, credit, reason])} className="break-words">
                 {number(count)} {count === 1 ? "recipient will" : "recipients will"} be shown as <strong className="font-medium text-foreground">{status}</strong> and marked <strong className="font-medium text-foreground">{credit}</strong>.
-                {reason && <span className="ml-1">Reason shown as “{reason}”.</span>}
+                {reason && <span className="ml-1">Details shown as “{reason}”</span>}
               </li>
             ))}
           </ul>
         </section>
       )}
       {missingFailureReason && <p role="alert" className="text-xs text-destructive">Add a failure reason in Edit report before publishing.</p>}
+      {missingRecipientReasons > 0 && <p role="alert" className="rounded-lg border border-amber-300 px-4 py-3 text-xs text-amber-800 dark:border-amber-900 dark:text-amber-300">{recipientReasonWarning}</p>}
       <div data-tour="report-owner-preview">{preview.error ? <div role="alert" className="rounded-lg border border-destructive/30 p-4 text-sm text-destructive">{preview.error} Use Edit report to correct the data.</div> : campaign.status === "failed" ? <FailedCampaignReport campaign={preview.campaign} base={base} embedded /> : <PublishedSpreadsheetReport campaign={preview.campaign} base={base} embedded />}</div>
       <Dialog open={confirmOpen} onOpenChange={(open) => !publish.isPending && setConfirmOpen(open)}>
         <DialogContent className="gap-5 rounded-2xl p-5 sm:max-w-sm">

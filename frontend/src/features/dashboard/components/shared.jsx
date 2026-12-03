@@ -96,13 +96,13 @@ export function Pager({ page, totalPages, total, onChange, disabled }) {
   return <div className="responsive-table-pager flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground"><span>{total} record{total === 1 ? "" : "s"}</span><nav aria-label="Table pagination" className="flex items-center gap-3"><span>Page {page} of {Math.max(1, totalPages)}</span><Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={disabled || page <= 1} onClick={() => onChange(page - 1)}><ChevronLeft /></Button><Button variant="outline" size="icon-sm" aria-label="Next page" disabled={disabled || page >= totalPages} onClick={() => onChange(page + 1)}><ChevronRight /></Button></nav></div>;
 }
 
-// Lists currently arrive unpaginated from the API; paginate and sort the complete result.
-export function DataTable({ rows, columns, emptyTitle = "No matching records", emptyDescription = "Try another search or clear the filters.", emptyAction, pageSize = 10, caption, paginated = true, mobile, compact = false, className = "" }) {
+export function DataTable({ rows, columns, emptyTitle = "No matching records", emptyDescription = "Try another search or clear the filters.", emptyAction, pageSize = 10, caption, paginated = true, mobile, compact = false, className = "", sort: controlledSort, onSortChange }) {
   const [page, setPage] = useState(1);
-  const [sort, setSort] = useState(null);
+  const [localSort, setLocalSort] = useState(null);
+  const sort = onSortChange ? controlledSort : localSort;
   const sortId = useId();
   const sortColumn = columns.find((column) => column.key === sort?.key && column.sort);
-  const sorted = sortColumn ? [...rows].sort((a, b) => {
+  const sorted = sortColumn && !onSortChange ? [...rows].sort((a, b) => {
     const left = sortColumn.sort(a), right = sortColumn.sort(b);
     return (typeof left === "number" ? left - right : String(left).localeCompare(String(right))) * sort.direction;
   }) : rows;
@@ -111,13 +111,18 @@ export function DataTable({ rows, columns, emptyTitle = "No matching records", e
   const visibleRows = paginated ? sorted.slice((current - 1) * pageSize, current * pageSize) : sorted;
   const sortable = columns.filter((column) => column.sort);
   function changeSort(key) {
-    setSort(key ? { key, direction: sort?.key === key ? -sort.direction : 1 } : null);
+    const nextSort = key ? { key, direction: sort?.key === key ? -sort.direction : 1 } : null;
+    if (onSortChange) {
+      onSortChange(nextSort);
+      return;
+    }
+    setLocalSort(nextSort);
     setPage(1);
   }
   return <div data-tour="records" data-density={compact ? "compact" : undefined} className={`responsive-data-table min-w-0 overflow-hidden rounded-xl border bg-card shadow-xs ${className}`}>
     {rows.length > 0 && sortable.length > 0 && <div className="mobile-table-sort">
       <label htmlFor={sortId}>Sort by</label>
-      <select id={sortId} value={sortColumn?.key || ""} onChange={(event) => { setSort(event.target.value ? { key: event.target.value, direction: 1 } : null); setPage(1); }}>
+      <select id={sortId} value={sortColumn?.key || ""} onChange={(event) => changeSort(event.target.value)}>
         <option value="">Original order</option>
         {sortable.map((column) => <option key={column.key} value={column.key}>{column.mobileLabel || (typeof column.label === "string" ? column.label : column.key)}</option>)}
       </select>

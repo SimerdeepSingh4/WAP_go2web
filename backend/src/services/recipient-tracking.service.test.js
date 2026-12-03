@@ -1,16 +1,16 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { MongoMemoryServer } from "mongodb-memory-server";
+import { MongoMemoryReplSet } from "mongodb-memory-server";
 import campaignModel from "../models/campaign.model.js";
 import userModel from "../models/user.model.js";
 import trackedNumberModel from "../models/trackedNumber.model.js";
 import groupModel from "../models/group.model.js";
 import contactModel from "../models/contact.model.js";
 import { campaignTracking, trackingCampaign } from "./recipient-tracking.service.js";
-import { saveContactFolder, saveCampaignContactFolder } from "./contact-folder.service.js";
+import { MAX_CONTACTS_PER_FOLDER, saveContactFolder, saveCampaignContactFolder } from "./contact-folder.service.js";
 import { getGroups, getGroupById, deleteGroup } from "../controllers/group.controller.js";
-import { getContacts, createContact, importContactsFromFile, exportContactsToCSV } from "../controllers/contact.controller.js";
+import { getContacts, createContact, deleteContact, importContactsFromFile, exportContactsToCSV } from "../controllers/contact.controller.js";
 import { normalizeTrackedPhone, parseTrackedPhones } from "../helpers/recipient-tracking.js";
 import { addTrackedNumbers, getTrackedNumbers, saveTrackedContacts, saveFolderContacts, updateTrackedNote } from "../controllers/recipient-tracking.controller.js";
 
@@ -24,7 +24,7 @@ let campaigns;
 const repeated = Array.from({ length: 500 }, (_, index) => `9198${String(index).padStart(8, "0")}`);
 
 before(async () => {
-    mongo = await MongoMemoryServer.create();
+    mongo = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
     await mongoose.connect(mongo.getUri());
     await Promise.all([trackedNumberModel.init(), groupModel.init(), contactModel.init()]);
     // Direct insertion avoids unrelated campaign notification/credit hooks.
@@ -321,6 +321,71 @@ test("explicitly saving an existing formatted number marks only the selected con
     assert.equal(saved.skippedCount, 1);
     const list = await invoke(getContacts, {}, admin, undefined, undefined, { saved: "true", groupId: String(folder._id) });
     assert.deepEqual(list.body.data.map((contact) => contact.phoneNumber), ["+91 98100 00006"]);
+});
+
+test("whitelist contacts paginate, sort, and search across the selected folder", async () => {
+    const folder = await groupModel.create({ userId: admin._id, name: "Paged whitelist", description: "Pagination fixture" });
+    const createdAt = new Date("2026-01-01T00:00:00Z");
+    const phones = Array.from({ length: 51 }, (_, index) => `919725${String(index).padStart(6, "0")}`);
+    await contactModel.insertMany(phones.map((phoneNumber, index) => ({
+        userId: admin._id, groupId: folder._id, phoneNumber, createdAt,
+        ...(index === 0 && { name: "First [number]" }),
+    })));
+    await contactModel.create({ userId: ownerId, groupId: folder._id, phoneNumber: "919725000099", name: "First [number]", createdAt });
+    const query = (params) => invoke(getContacts, {}, admin, undefined, undefined, {
+        owned: "true", groupId: String(folder._id), limit: "25", ...params,
+    });
+    const first = await query({ page: "1" });
+    const second = await query({ page: "2" });
+    assert.equal(first.status, 200);
+    assert.deepEqual(first.body.pagination, { page: 1, limit: 25, total: 51, totalPages: 3 });
+    assert.deepEqual(first.body.data.map(({ phoneNumber }) => phoneNumber), phones.slice(26).reverse());
+    assert.deepEqual(second.body.data.map(({ phoneNumber }) => phoneNumber), phones.slice(1, 26).reverse());
+    const sorted = await query({ page: "1", sortBy: "phone", sortDirection: "asc" });
+    assert.deepEqual(sorted.body.data.map(({ phoneNumber }) => phoneNumber), phones.slice(0, 25));
+    const found = await query({ page: "3", search: "[NUMBER]" });
+    assert.deepEqual(found.body.pagination, { page: 1, limit: 25, total: 1, totalPages: 1 });
+    assert.deepEqual(found.body.data.map(({ phoneNumber }) => phoneNumber), [phones[0]]);
+    assert.equal((await query({ search: "Paged whitelist" })).body.pagination.total, 51);
+    assert.equal((await query({ limit: "101" })).status, 400);
+    assert.equal((await query({ groupId: "bad-id" })).status, 400);
+});
+
+test("whitelist additions share the folder limit, including concurrent saves", async () => {
+    const folder = await groupModel.create({ userId: admin._id, name: "Folder capacity", description: "Capacity fixture" });
+    const groupId = String(folder._id);
+    const filter = { groupId: folder._id };
+    const phone = (index) => `91976${String(index).padStart(7, "0")}`;
+    const existing = MAX_CONTACTS_PER_FOLDER - 1;
+    for (let start = 0; start < existing; start += 5_000) {
+        await contactModel.collection.insertMany(Array.from({ length: Math.min(5_000, existing - start) }, (_, offset) => ({
+            userId: admin._id, groupId: folder._id, phoneNumber: phone(start + offset),
+        })));
+    }
+    // The real rows count even when the stored folder total is stale.
+    const results = await Promise.all([
+        invoke(createContact, { groupId, phoneNumber: "919710001111" }),
+        invoke(saveFolderContacts, { groupId, phoneNumbers: ["919710001112"] }),
+    ]);
+    assert.equal(results.filter(({ status }) => status === 200 || status === 201).length, 1);
+    assert.match(results.find(({ status }) => status === 409)?.body.message, /1,00,000-number limit/);
+    assert.equal(await contactModel.countDocuments(filter), MAX_CONTACTS_PER_FOLDER);
+    const importFile = (number) => ({ buffer: Buffer.from(`Phone\n${number}\n`), originalname: "contacts.csv" });
+    const newNumber = "919710001113";
+    const fullImport = await invoke(importContactsFromFile, { groupId }, admin, undefined, undefined, {}, importFile(newNumber));
+    assert.equal(fullImport.status, 409);
+    const duplicateImport = await invoke(importContactsFromFile, { groupId }, admin, undefined, undefined, {}, importFile(phone(0)));
+    assert.equal(duplicateImport.body.summary.importedCount, 0);
+    assert.equal(duplicateImport.body.summary.duplicateCount, 1);
+
+    await contactModel.collection.insertOne({ userId: admin._id, groupId: folder._id, phoneNumber: "919710001114" });
+    const overLimit = await invoke(getGroupById, {}, admin, groupId);
+    assert.equal(overLimit.body.data.totalContacts, MAX_CONTACTS_PER_FOLDER + 1);
+    const toRemove = await contactModel.find(filter).select("_id").limit(2).lean();
+    for (const { _id } of toRemove) assert.equal((await invoke(deleteContact, {}, admin, String(_id))).status, 200);
+    const importAfterRemoval = await invoke(importContactsFromFile, { groupId }, admin, undefined, undefined, {}, importFile(newNumber));
+    assert.equal(importAfterRemoval.body.summary.importedCount, 1);
+    assert.equal(await contactModel.countDocuments(filter), MAX_CONTACTS_PER_FOLDER);
 });
 
 test("folder pagination covers all folders and searches names, resellers and numbers across pages", async () => {

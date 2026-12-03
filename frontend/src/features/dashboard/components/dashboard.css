@@ -12,7 +12,8 @@ html:not([data-branded="true"]) .dashboard-portal[data-role="Super Admin"] { --p
 html:not([data-branded="true"]) .dashboard-portal[data-role="Reseller"] { --primary: #128c7e; --primary-text: #087363; --primary-hover: #087363; --ring: var(--brand-ring, #128c7e); }
 html:not([data-branded="true"]) .dashboard-portal[data-role="User"] { --primary: #7356bf; --primary-text: #59419d; --primary-hover: #59419d; --ring: var(--brand-ring, #7356bf); }
 /* Give each workspace area its own coordinated action and tab color when unbranded. */
-html:not([data-branded="true"]) .dashboard-portal[data-page*="/campaigns"] { --primary: #7451b8; --primary-text: #573c92; --primary-hover: #5f429b; --ring: var(--brand-ring, #7451b8); }
+html:not([data-branded="true"]) .dashboard-portal[data-page*="/campaigns"],
+html:not([data-branded="true"]) .dashboard-portal[data-page*="/number-filtering"] .report-category-grid { --primary: #7451b8; --primary-text: #573c92; --primary-hover: #5f429b; --ring: var(--brand-ring, #7451b8); }
 html:not([data-branded="true"]) .dashboard-portal[data-page*="/number-filtering"] { --primary: #118779; --primary-text: #0c6d60; --primary-hover: #0c6d60; --ring: var(--brand-ring, #118779); }
 html:not([data-branded="true"]) .dashboard-portal[data-page*="/contacts"],
 html:not([data-branded="true"]) .dashboard-portal[data-page*="/users"],

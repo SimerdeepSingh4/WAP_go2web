@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import xlsx from "xlsx";
 import NumberFilterRequest, { NumberFilterRowChunk } from "../models/number-filter-request.model.js";
 import { NUMBER_FILTERING_CREDITS, categoryBalances } from "../helpers/credit-categories.js";
 import { creditTransactionOptions } from "../helpers/credit-amount.js";
@@ -71,6 +72,14 @@ function invalidList(res, parsed, emptyMessage) {
     });
 }
 
+function invalidCategories(res, parsed) {
+    return res.status(400).json({
+        success: false,
+        message: parsed.error || "Correct the category lists before continuing.",
+        categoryIssues: parsed.issues,
+    });
+}
+
 function respondError(req, res, error, fallback) {
     const details = creditErrorDetails(error, req);
     const status = error.statusCode || (error.code === 11000 || error.hasErrorLabel?.("TransientTransactionError") ? 409 : 500);
@@ -113,6 +122,7 @@ export async function getFilteringRequest(req, res) {
                 publishedNumbers: rows.published ? phoneList(rows.published) : null,
                 publishedResults: rows.published ? resultView(item.publishedCategories, rows.published) : null,
                 ...(reviewer(req) ? {
+                    submittedRowNumbers: rows.submitted.map(({ rowNumber }) => rowNumber),
                     draftNumbers: phoneList(rows.draft),
                     draftResults: item.draftCategories || rows.draft.length ? resultView(item.draftCategories, rows.draft) : null,
                 } : {}),
@@ -123,6 +133,47 @@ export async function getFilteringRequest(req, res) {
     } catch (error) {
         return respondError(req, res, error, "Could not load this filtering request.");
     } finally { await session?.endSession(); }
+}
+
+export async function exportFilteringReport(req, res) {
+    const draft = req.method === "POST";
+    const { revision, categories } = req.body ?? {};
+    if (draft && (!reviewer(req) || req.user.isPreview)) {
+        return res.status(403).json({ success: false, message: "Only super admins can download a draft report." });
+    }
+    if (draft && (!Number.isSafeInteger(revision) || revision < 0)) {
+        return res.status(400).json({ success: false, message: "Choose a valid draft revision." });
+    }
+
+    try {
+        const report = await mongoose.connection.transaction(async (session) => {
+            const item = await findRequest(req, session);
+            if (!item || (!draft && !item.publishedAt)) return null;
+            if (!draft) {
+                const { published } = await readRows(item._id, ["published"], session);
+                return resultView(item.publishedCategories, published);
+            }
+            if (item.revision !== revision) throw conflict("This request changed. Load the latest draft before downloading.");
+            const { submitted } = await readRows(item._id, ["submitted"], session);
+            return matchCategorizedFilteringResults(categories, submitted);
+        }, creditTransactionOptions);
+        if (!report) return res.status(404).json({ success: false, message: "No filtering report is available." });
+        if (report.error || report.invalidCount) return invalidCategories(res, report);
+
+        const labels = new Map(report.categories.map(({ id, label }) => [id, label]));
+        const sheet = xlsx.utils.aoa_to_sheet([
+            ["Original row", "Phone number", "Result category", "Notes"],
+            ...report.rows.map(({ rowNumber, phoneNumber, category }) => [rowNumber, phoneNumber, labels.get(category) ?? LEGACY_FILTERING_CATEGORY.label, "—"]),
+        ]);
+        sheet["!cols"] = [{ wch: 14 }, { wch: 21 }, { wch: 40 }, { wch: 28 }];
+        const workbook = xlsx.utils.book_new();
+        xlsx.utils.book_append_sheet(workbook, sheet, "Filtering results");
+        res.attachment(`filtering-${req.params.id}${draft ? "-draft" : ""}.xlsx`);
+        res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
+        return res.send(xlsx.write(workbook, { type: "buffer", bookType: "xlsx" }));
+    } catch (error) {
+        return respondError(req, res, error, "Could not download the filtering report.");
+    }
 }
 
 export async function createFilteringRequest(req, res) {
@@ -207,11 +258,7 @@ export async function saveFilteringResults(req, res) {
         }, creditTransactionOptions);
         if (!outcome) return res.status(404).json({ success: false, message: "Filtering request not found." });
         if (outcome.invalid) return invalidList(res, outcome.invalid);
-        if (outcome.invalidCategories) return res.status(400).json({
-            success: false,
-            message: outcome.invalidCategories.error || "Correct the category lists before saving.",
-            categoryIssues: outcome.invalidCategories.issues,
-        });
+        if (outcome.invalidCategories) return invalidCategories(res, outcome.invalidCategories);
         void Promise.allSettled([
             notifyUser(outcome.ownerId, "NUMBER_FILTER_REQUEST_UPDATED", { requestId: outcome.item._id }),
             notifyRole("Super Admin", "NUMBER_FILTER_REQUEST_UPDATED", { requestId: outcome.item._id }),

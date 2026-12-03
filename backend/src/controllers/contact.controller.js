@@ -1,7 +1,9 @@
 import xlsx from "xlsx";
+import mongoose from "mongoose";
 import contactModel from "../models/contact.model.js";
 import groupModel from "../models/group.model.js";
 import userModel from "../models/user.model.js";
+import { writeContactFolder } from "../services/contact-folder.service.js";
 
 /**
  * Helper to auto-detect columns from a header list
@@ -41,16 +43,6 @@ export const createContact = async (req, res) => {
     try {
         const { phoneNumber, phoneNumbers, name, email, company, tags, groupId } = req.body;
 
-        if (groupId) {
-            const group = await groupModel.findById(groupId);
-            if (!group || group.isDeleted) {
-                return res.status(404).json({
-                    message: "Group not found",
-                    success: false,
-                });
-            }
-        }
-
         let numbersList = [];
         if (phoneNumbers && typeof phoneNumbers === "string") {
             numbersList = phoneNumbers
@@ -81,12 +73,10 @@ export const createContact = async (req, res) => {
             savedToContacts: req.user.role === "Super Admin",
         }));
 
-        const createdContacts = await contactModel.insertMany(docsToInsert);
-
-        if (groupId) {
-            const count = await contactModel.countDocuments({ groupId });
-            await groupModel.findByIdAndUpdate(groupId, { totalContacts: count });
-        }
+        const createdContacts = await writeContactFolder({ groupId }, async ({ session, checkCapacity }) => {
+            await checkCapacity(docsToInsert.length);
+            return contactModel.insertMany(docsToInsert, { session });
+        });
 
         return res.status(201).json({
             message: `Successfully added ${createdContacts.length} whitelist number(s)`,
@@ -95,6 +85,7 @@ export const createContact = async (req, res) => {
             count: createdContacts.length,
         });
     } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         console.error("CreateContact error:", error);
         return res.status(500).json({
             message: error.message || "Failed to create whitelist number",
@@ -164,40 +155,17 @@ export const importContactsFromFile = async (req, res) => {
             });
         }
 
-        // 3. Resolve Group (existing groupId or create newGroupName)
-        let targetGroupId = null;
-        let groupRecord = null;
+        const newFolder = typeof newGroupName === "string" && newGroupName.trim() ? {
+            userId: req.user._id,
+            name: newGroupName.trim(),
+            description: newGroupDescription ? newGroupDescription.trim() : `Imported from ${req.file.originalname}`,
+        } : null;
 
-        if (newGroupName && typeof newGroupName === "string" && newGroupName.trim()) {
-            groupRecord = await groupModel.create({
-                userId: req.user._id,
-                name: newGroupName.trim(),
-                description: newGroupDescription ? newGroupDescription.trim() : `Imported from ${req.file.originalname}`,
-            });
-            targetGroupId = groupRecord._id;
-        } else if (groupId) {
-            groupRecord = await groupModel.findById(groupId);
-            if (!groupRecord || groupRecord.isDeleted) {
-                return res.status(404).json({
-                    message: "Specified target group does not exist.",
-                    success: false,
-                });
-            }
-            targetGroupId = groupRecord._id;
-        }
-
-        // 4. Phone Sanitization & Duplicate Filtering
+        // Prepare unique rows from the file before opening the folder transaction.
         const seenNumbersInFile = new Set();
-        const duplicatesList = [];
+        let fileDuplicates = 0;
         const invalidList = [];
         const docsToInsert = [];
-        const importedNumbers = new Set();
-
-        // Check existing numbers for this user in target group to prevent duplicates
-        const existingFilter = { userId: req.user._id };
-        if (targetGroupId) existingFilter.groupId = targetGroupId;
-        const existingContacts = await contactModel.find(existingFilter).select("phoneNumber");
-        const existingDbNumbers = new Set(existingContacts.map((c) => c.phoneNumber));
 
         for (const row of rows) {
             const rawPhone = row[mapping.phone];
@@ -210,15 +178,8 @@ export const importContactsFromFile = async (req, res) => {
             }
 
             // Duplicate in file
-            importedNumbers.add(cleanPhone);
             if (seenNumbersInFile.has(cleanPhone)) {
-                duplicatesList.push(cleanPhone);
-                continue;
-            }
-
-            // Already in DB for this user/group
-            if (existingDbNumbers.has(cleanPhone)) {
-                duplicatesList.push(cleanPhone);
+                fileDuplicates++;
                 continue;
             }
 
@@ -245,30 +206,29 @@ export const importContactsFromFile = async (req, res) => {
                 company: mapping.company ? String(row[mapping.company] || "").trim() : "",
                 tags,
                 customFields,
-                groupId: targetGroupId,
                 savedToContacts: req.user.role === "Super Admin",
             });
         }
 
-        // 5. Bulk Insert Valid Contacts
-        let insertedCount = 0;
-        if (docsToInsert.length > 0) {
-            const inserted = await contactModel.insertMany(docsToInsert, { ordered: false });
-            insertedCount = inserted.length;
-        }
+        const { insertedCount, duplicateCount, groupRecord } = await writeContactFolder({ groupId, newFolder }, async ({ folder, session, checkCapacity }) => {
+            const existingFilter = { userId: req.user._id, ...(folder && { groupId: folder._id }) };
+            const existingContacts = await contactModel.find(existingFilter).select("phoneNumber -_id").session(session).lean();
+            const existingNumbers = new Set(existingContacts.map(({ phoneNumber }) => phoneNumber));
+            const newContacts = docsToInsert.filter(({ phoneNumber }) => !existingNumbers.has(phoneNumber));
+            await checkCapacity(newContacts.length);
 
-        if (req.user.role === "Super Admin" && importedNumbers.size) {
-            await contactModel.updateMany(
-                { ...existingFilter, phoneNumber: { $in: [...importedNumbers] } },
-                { $set: { savedToContacts: true } },
-            );
-        }
-
-        // 6. Update Group totalContacts count
-        if (targetGroupId) {
-            const count = await contactModel.countDocuments({ groupId: targetGroupId });
-            await groupModel.findByIdAndUpdate(targetGroupId, { totalContacts: count });
-        }
+            const inserted = newContacts.length ? await contactModel.insertMany(
+                newContacts.map((contact) => ({ ...contact, groupId: folder?._id ?? null })),
+                { ordered: false, session },
+            ) : [];
+            const alreadySaved = [...seenNumbersInFile].filter((phoneNumber) => existingNumbers.has(phoneNumber));
+            if (req.user.role === "Super Admin" && alreadySaved.length) {
+                await contactModel.updateMany(
+                    { ...existingFilter, phoneNumber: { $in: alreadySaved } }, { $set: { savedToContacts: true } }, { session },
+                );
+            }
+            return { insertedCount: inserted.length, duplicateCount: fileDuplicates + alreadySaved.length, groupRecord: folder };
+        });
 
         return res.status(200).json({
             success: true,
@@ -276,7 +236,7 @@ export const importContactsFromFile = async (req, res) => {
             summary: {
                 totalRowsInSheet: rows.length,
                 importedCount: insertedCount,
-                duplicateCount: duplicatesList.length,
+                duplicateCount,
                 invalidCount: invalidList.length,
                 invalidSamples: invalidList.slice(0, 10),
                 columnMappingUsed: mapping,
@@ -289,6 +249,7 @@ export const importContactsFromFile = async (req, res) => {
             },
         });
     } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         console.error("ImportContacts error:", error);
         return res.status(500).json({
             message: error.message || "Failed to process whitelist numbers file",
@@ -375,13 +336,29 @@ export const exportContactsToCSV = async (req, res) => {
  * GET /api/contacts
  * Get contacts with role-based visibility and optional groupId filter
  */
+const contactSortFields = new Map([["name", "name"], ["phone", "phoneNumber"], ["createdAt", "createdAt"]]);
+
 export const getContacts = async (req, res) => {
     try {
-        const { groupId } = req.query;
-        let filter = {};
+        const { groupId, search, sortBy, sortDirection } = req.query;
+        const filter = {};
 
         if (groupId) {
+            if (!mongoose.isObjectIdOrHexString(groupId)) {
+                return res.status(400).json({ success: false, message: "Invalid folder ID." });
+            }
             filter.groupId = groupId;
+        }
+
+        const paginated = req.query.page !== undefined || req.query.limit !== undefined;
+        const requestedPage = Number(req.query.page ?? 1);
+        const limit = Number(req.query.limit ?? 25);
+        const sortField = sortBy === undefined ? "createdAt" : contactSortFields.get(sortBy);
+        if (paginated && (!Number.isSafeInteger(requestedPage) || requestedPage < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100)) {
+            return res.status(400).json({ success: false, message: "Choose a valid page and a page size between 1 and 100." });
+        }
+        if (paginated && (!sortField || (sortDirection !== undefined && !["asc", "desc"].includes(sortDirection)))) {
+            return res.status(400).json({ success: false, message: "Choose a valid column and sort direction." });
         }
 
         if (req.user.role === "Super Admin") {
@@ -398,11 +375,35 @@ export const getContacts = async (req, res) => {
             filter.userId = req.user._id;
         }
 
-        const contacts = await contactModel
+        const keyword = paginated && typeof search === "string" ? search.trim().slice(0, 100) : "";
+        if (keyword) {
+            const match = new RegExp(keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+            const folderFilter = { name: match };
+            if (filter.groupId) folderFilter._id = filter.groupId;
+            else if (filter.userId) folderFilter.userId = filter.userId;
+            const folders = await groupModel.find(folderFilter).select("_id").lean();
+            const matches = ["name", "phoneNumber", "email", "company"].map((field) => ({ [field]: match }));
+            if (folders.length) matches.push({ groupId: { $in: folders.map(({ _id }) => _id) } });
+            filter.$and = [{ $or: matches }];
+        }
+
+        const query = contactModel
             .find(filter)
             .populate("groupId", "name")
-            .populate("userId", "username email role")
-            .sort({ createdAt: -1 });
+            .populate("userId", "username email role");
+
+        if (paginated) {
+            const total = await contactModel.countDocuments(filter);
+            const totalPages = Math.max(1, Math.ceil(total / limit));
+            const page = Math.min(requestedPage, totalPages);
+            const direction = sortDirection === "asc" ? 1 : -1;
+            if (sortField === "name") query.collation({ locale: "en", strength: 2 });
+            const contacts = await query.sort({ [sortField]: direction, _id: direction })
+                .skip((page - 1) * limit).limit(limit).allowDiskUse(true).lean();
+            return res.json({ success: true, count: contacts.length, data: contacts, pagination: { page, limit, total, totalPages } });
+        }
+
+        const contacts = await query.sort({ createdAt: -1 });
 
         return res.status(200).json({
             success: true,
@@ -444,19 +445,14 @@ export const deleteContact = async (req, res) => {
             });
         }
 
-        const groupId = contact.groupId;
-        await contactModel.deleteOne({ _id: id });
-
-        if (groupId) {
-            const count = await contactModel.countDocuments({ groupId });
-            await groupModel.findByIdAndUpdate(groupId, { totalContacts: count });
-        }
+        await writeContactFolder({ groupId: contact.groupId }, ({ session }) => contactModel.deleteOne({ _id: id }, { session }));
 
         return res.status(200).json({
             success: true,
             message: "Whitelist number deleted successfully",
         });
     } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         console.error("DeleteContact error:", error);
         return res.status(500).json({
             message: "Failed to delete whitelist number",

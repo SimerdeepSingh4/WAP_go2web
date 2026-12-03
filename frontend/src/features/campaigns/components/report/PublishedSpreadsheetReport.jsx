@@ -29,8 +29,9 @@ function ReportCell({ column, value, row }) {
   if (column.field === "billingAction") {
     return <span className="whitespace-nowrap text-foreground">{formatReportCellValue(column, value, row)}</span>;
   }
-  if (column.field === "category") {
-    return <span className="block max-w-64 whitespace-pre-wrap break-words text-muted-foreground">{rowReason(row)}</span>;
+  if (column.field === "category" || column.field === "notes") {
+    const formatted = formatReportCellValue(column, value, row);
+    return <span className={`block max-w-64 whitespace-pre-wrap break-words ${formatted === NO_REPORT_REASON ? "text-muted-foreground/50" : "text-muted-foreground"}`}>{formatted}</span>;
   }
   if (typeof value === "boolean") return <span className={`inline-flex items-center gap-1 text-xs ${value ? "text-foreground" : "text-muted-foreground"}`}>{value && <Check className="size-3" />}{text(value)}</span>;
   return <span className={`block max-w-72 whitespace-pre-wrap break-words ${column.field === "phoneNumber" ? "font-mono font-medium tracking-wide text-foreground" : value === "" || value == null ? "text-muted-foreground/50" : "text-muted-foreground"}`}>{text(value) || "—"}</span>;

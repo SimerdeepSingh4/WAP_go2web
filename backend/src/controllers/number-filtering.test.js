@@ -6,6 +6,7 @@ import express from "express";
 import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import xlsx from "xlsx";
 
 Object.assign(process.env, {
     MONGO_URI: "mongodb://127.0.0.1:1/unused",
@@ -230,6 +231,52 @@ test("admin drafts are private and publishing or closing never charges or refund
         evidence = await session.withTransaction(() => inspectCreditAccount(seller.id, session));
         assert(evidence.summary.concerns.includes("Number filtering requests do not match their recorded charges."));
     } finally { await session.endSession(); }
+});
+
+test("Excel downloads preserve original row numbers and keep draft results private", async () => {
+    const buyer = await makeAccount("User", 3);
+    const outsider = await makeAccount("Reseller", 3);
+    const { body: { data: { id } } } = await submit(buyer, `${first}\n\n${first}\n${second}`);
+    const categories = [
+        { id: "valid", label: "Ready to use", numbers: first },
+        { id: "duplicates", label: "Needs review", numbers: second },
+        { id: "extra", label: "Duplicate numbers", numbers: first },
+    ];
+    const adminView = await request(admin, `/${id}`);
+    assert.deepEqual(adminView.body.data.submittedRowNumbers, [1, 3, 4]);
+    assert.equal((await request(buyer, `/${id}/report`)).status, 404);
+    assert.equal((await request(buyer, `/${id}/report`, { method: "POST", body: { categories, revision: 0 } })).status, 403);
+
+    async function download(actor, draft) {
+        const response = await fetch(`${base}/${id}/report`, {
+            headers: { ...actor.headers, "Content-Type": "application/json" },
+            ...(draft && { method: "POST", body: JSON.stringify(draft) }),
+        });
+        assert.equal(response.status, 200);
+        assert.match(response.headers.get("content-disposition"), /\.xlsx/);
+        const workbook = xlsx.read(Buffer.from(await response.arrayBuffer()), { type: "buffer" });
+        return xlsx.utils.sheet_to_json(workbook.Sheets["Filtering results"], { header: 1 });
+    }
+
+    const expected = [
+        ["Original row", "Phone number", "Result category", "Notes"],
+        [1, first, "Ready to use", "—"],
+        [3, first, "Duplicate numbers", "—"],
+        [4, second, "Needs review", "—"],
+    ];
+    const wrongRepeat = await request(admin, `/${id}/report`, { method: "POST", body: {
+        revision: 0, categories: [
+            { id: "duplicates", label: "Needs review", numbers: "" },
+            { id: "extra", label: "Duplicate numbers", numbers: second },
+        ],
+    } });
+    assert.equal(wrongRepeat.status, 400);
+    assert.match(wrongRepeat.body.categoryIssues[0].message, /Duplicate numbers/);
+    assert.deepEqual(await download(admin, { categories, revision: 0 }), expected);
+    assert.equal((await request(admin, `/${id}/results`, { method: "PUT", body: { categories, revision: 0, mode: "publish" } })).status, 200);
+    assert.deepEqual(await download(buyer), expected);
+    assert.equal((await request(outsider, `/${id}/report`)).status, 404);
+    assert.equal((await request(admin, `/${id}/report`, { method: "POST", body: { categories, revision: 0 } })).status, 409);
 });
 
 test("validation, wallet locks, insufficient credits and failed persistence leave no debit", async t => {

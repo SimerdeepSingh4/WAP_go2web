@@ -26,21 +26,17 @@ function RequestList({ base, admin, canRequest }) {
     { key: "filteringId", label: "Filtering ID", render: row => <FilteringReference request={row} to={`${base}/number-filtering/${row.id}`} compact /> },
     ...(admin ? [{ key: "owner", label: "Requested by", render: row => <div className="min-w-0"><p className="font-medium">{row.owner?.username || "Unavailable account"}</p><p className="text-xs text-muted-foreground">{row.owner?.role}</p></div> }] : []),
     { key: "count", label: admin ? "Recipients" : "Numbers", render: row => number(row.submittedRowCount) },
-    { key: "createdAt", label: "Submitted", render: row => dateTime(row.createdAt) },
-    { key: "status", label: "Status", render: row => row.publishedAt ? (
-      <Link className="font-medium text-primary-text underline underline-offset-4"
-        to={`${base}/number-filtering/${row.id}#published-results`}
-        aria-label={`View report for ${row.filteringId || row.id}`}>View report</Link>
-    ) : <FilteringStatusBadge status={row.status} /> },
+    { key: "createdAt", label: "Requested at", render: row => dateTime(row.createdAt) },
+    { key: "status", label: "Status", render: row => <FilteringStatusBadge status={row.status} /> },
     {
       key: "actions",
       label: "Action",
       render: row => {
-        const label = admin
-          ? (row.publishedAt ? "Edit report" : row.status === "CLOSED" ? "View request" : "Create report")
-          : (row.publishedAt ? "View report" : "View request");
+        const requestPath = `${base}/number-filtering/${row.id}`;
+        const destination = row.publishedAt ? `${requestPath}#published-results` : requestPath;
+        const label = row.publishedAt ? "View report" : admin && row.status !== "CLOSED" ? "Create report" : "View request";
         return (
-          <Button nativeButton={false} readOnlySafe={!admin} variant="outline" size="sm" render={<Link to={`${base}/number-filtering/${row.id}`} />}>
+          <Button nativeButton={false} readOnlySafe={!admin || Boolean(row.publishedAt)} variant="outline" size="sm" render={<Link to={destination} />}>
             {label}
             {admin ? <ArrowUpRight aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
           </Button>
