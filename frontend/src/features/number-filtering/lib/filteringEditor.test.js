@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { matchCategorizedFilteringResults } from "../../../../../shared/numberFiltering.js";
-import { filteringReportChanges, getSubmittedFilteringRows, makeEditorCategories } from "./filteringEditor.js";
+import { filteringReportChanges, getSubmittedFilteringRows, makeEditorCategories, pasteFilteringNumbers } from "./filteringEditor.js";
 
 const first = "919876543210";
 const second = "919876543211";
@@ -45,4 +45,48 @@ test("review compares visible category names and assignments by original row", (
   assert.deepEqual(changes.map(({ rowNumber, previous, current }) => [rowNumber, previous, current]), [
     [1, undefined, "Check later"], [5, "Try again", "Check later"],
   ]);
+});
+
+test("pasting a batch moves its valid assignments and keeps the extra row in Duplicates", () => {
+  const preview = matchCategorizedFilteringResults(categories, submitted);
+  const result = pasteFilteringNumbers(categories, "wrong", `${first}\r\n${second}\r\n${first}\r\n919876543299`, 0, 0, submitted, preview);
+  assert.equal(result.movedCount, 2);
+  assert.equal(result.rejectedCount, 2);
+  assert.deepEqual(result.issues.map(issue => issue.lineNumber), [3, 4]);
+  assert.equal(categories.find(category => category.id === "valid").numbers, `${first}\n${second}`);
+  const updated = matchCategorizedFilteringResults(result.categories, submitted);
+  assert.equal(updated.invalidCount, 0);
+  assert.deepEqual(updated.rows.map(({ rowNumber, category }) => [rowNumber, category]), [[1, "wrong"], [3, "duplicates"], [5, "wrong"]]);
+});
+
+test("pasting into a renamed duplicate category can move an extra row but keeps the first copy", () => {
+  const renamed = [...categories.map(category => category.id === "duplicates" ? { ...category, label: "Needs review" } : category),
+    { id: "custom", label: "Duplicate numbers", numbers: "" }];
+  const preview = matchCategorizedFilteringResults(renamed, submitted);
+  const result = pasteFilteringNumbers(renamed, "custom", `${first}\n${second}`, 0, 0, submitted, preview);
+  assert.equal(result.movedCount, 1);
+  assert.match(result.issues[0].message, /extra copies/);
+  const updated = matchCategorizedFilteringResults(result.categories, submitted);
+  assert.equal(updated.invalidCount, 0);
+  assert.deepEqual(updated.rows.map(({ rowNumber, category }) => [rowNumber, category]), [[1, "valid"], [3, "custom"], [5, "valid"]]);
+});
+
+test("a rejected paste leaves selected rows in place and mid-line paste keeps native editing", () => {
+  const preview = matchCategorizedFilteringResults(categories, submitted);
+  const invalidReplace = pasteFilteringNumbers(categories, "valid", "123", 0, first.length, submitted, preview);
+  assert.equal(invalidReplace.rejectedCount, 1);
+  assert.equal(invalidReplace.categories, undefined);
+  assert.equal(pasteFilteringNumbers(categories, "valid", second, 5, 5, submitted, preview), null);
+});
+
+test("pasting a full number after an existing line adds a separator", () => {
+  const edited = categories.map(category => {
+    if (category.id === "valid") return { ...category, numbers: first };
+    if (category.id === "wrong") return { ...category, numbers: second };
+    return category;
+  });
+  const preview = matchCategorizedFilteringResults(edited, submitted);
+  const result = pasteFilteringNumbers(edited, "wrong", first, second.length, second.length, submitted, preview);
+  assert.equal(result.movedCount, 1);
+  assert.equal(result.categories.find(category => category.id === "wrong").numbers, `${second}\n${first}`);
 });

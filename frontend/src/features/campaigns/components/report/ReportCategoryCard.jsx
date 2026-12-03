@@ -25,14 +25,15 @@ export default function ReportCategoryCard({ title, description, count, fieldId,
   );
 }
 
-export function ReportCategoryNumbers({ id, value, onChange, hasErrors, disabled, readOnly }) {
+export function ReportCategoryNumbers({ id, value, onChange, onPaste, hasErrors, disabled, readOnly, "aria-describedby": descriptionId }) {
+  const describedBy = [hasErrors && `${id}-errors`, descriptionId].filter(Boolean).join(" ");
   return (
     <textarea
-      data-slot="textarea" id={id} rows={5} value={value} onChange={onChange}
+      data-slot="textarea" id={id} rows={5} value={value} onChange={onChange} onPaste={onPaste}
       disabled={disabled} readOnly={readOnly} spellCheck={false} autoCorrect="off" autoCapitalize="none" inputMode="numeric"
       placeholder="Enter one number per line, 10 to 12 digits each"
       aria-invalid={hasErrors || undefined}
-      aria-describedby={hasErrors ? `${id}-errors` : undefined}
+      aria-describedby={describedBy || undefined}
       className="block h-36 min-h-28 max-h-64 w-full resize-y overflow-y-auto rounded-lg border border-input bg-background px-3 py-2 font-mono text-xs leading-6 text-foreground outline-none transition-colors placeholder:font-sans placeholder:text-muted-foreground/60 focus-visible:border-ring focus-visible:ring-2 focus-visible:ring-ring/20 disabled:opacity-60 aria-invalid:border-destructive aria-invalid:focus-visible:ring-destructive/20"
     />
   );

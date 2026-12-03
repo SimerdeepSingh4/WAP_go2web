@@ -11,7 +11,7 @@ import { FormError } from "@/features/dashboard/components/shared";
 import { number } from "@/lib/format";
 import { FILTERING_RESULT_CATEGORIES, MAX_FILTERING_CATEGORIES, matchCategorizedFilteringResults } from "../../../../../shared/numberFiltering.js";
 import { useSaveFilteringResults } from "../hooks/useNumberFiltering";
-import { filteringReportChanges, getPublishedFilteringResults, getSubmittedFilteringRows, makeEditorCategories } from "../lib/filteringEditor";
+import { filteringReportChanges, getPublishedFilteringResults, getSubmittedFilteringRows, makeEditorCategories, pasteFilteringNumbers } from "../lib/filteringEditor";
 import { FilteringCategoryDialog, FilteringMissingRowsDialog, FilteringReviewChanges } from "./FilteringEditorDialogs";
 import FilteringExcelButton from "./FilteringExcelButton";
 import FilteringNumberActions from "./FilteringNumberActions";
@@ -31,6 +31,8 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
   const [confirmation, setConfirmation] = useState(null);
   const [checking, setChecking] = useState(false);
   const [categoryDialog, setCategoryDialog] = useState(null);
+  const [pasteFeedback, setPasteFeedback] = useState(null);
+  const pasteToast = useRef(null);
   const reviewHeading = useRef(null);
   const mutation = useSaveFilteringResults();
   const submittedRows = useMemo(() => getSubmittedFilteringRows(request), [request]);
@@ -79,11 +81,55 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
     if (review) reviewHeading.current?.focus();
   }, [review]);
 
+  useEffect(() => () => {
+    if (pasteToast.current) toast.close(pasteToast.current);
+  }, []);
+
+  function clearPasteFeedback() {
+    if (pasteToast.current) toast.close(pasteToast.current);
+    pasteToast.current = null;
+    setPasteFeedback(null);
+  }
+
   function updateCategories(update) {
+    clearPasteFeedback();
     setEdit(previous => ({
       revision: previous?.revision ?? request.revision,
       categories: update(previous?.categories ?? initial),
     }));
+  }
+
+  function handleCategoryPaste(event, category) {
+    if (readOnly) return;
+    const field = event.currentTarget;
+    const result = pasteFilteringNumbers(categories, category.id, event.clipboardData.getData("text/plain"),
+      field.selectionStart, field.selectionEnd, submittedRows, preview);
+    if (!result) return;
+
+    event.preventDefault();
+    clearPasteFeedback();
+    const { error, issues, rejectedCount } = result;
+    if (error || rejectedCount) setPasteFeedback({ categoryId: category.id, error, issues, rejectedCount, applied: Boolean(result.categories) });
+    if (!result.categories) return;
+
+    setEdit({ revision, categories: result.categories });
+    requestAnimationFrame(() => {
+      if (document.activeElement === field) field.setSelectionRange(result.cursor, result.cursor);
+    });
+    const count = result.movedCount || result.addedCount;
+    const verb = result.movedCount ? "Moved" : "Added";
+    pasteToast.current = toast.add({
+      title: `${verb} ${number(count)} ${count === 1 ? "row" : "rows"} to ${category.label}`,
+      type: "success",
+      timeout: 10_000,
+      actionProps: {
+        children: "Undo",
+        onClick: () => {
+          setEdit(previous => previous?.categories === result.categories ? edit : previous);
+          clearPasteFeedback();
+        },
+      },
+    });
   }
 
   function saveCategory(label) {
@@ -98,6 +144,7 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
   }
 
   function reset() {
+    clearPasteFeedback();
     setEdit(null);
     setReview(null);
     setConfirmation(null);
@@ -108,6 +155,7 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
   function save(action) {
     const mode = action === "review" ? "draft" : action;
     if (readOnly || (mode !== "close" && !canSave)) return;
+    clearPasteFeedback();
     mutation.mutate({ id: request.id, revision, mode, ...(mode === "close" ? {} : { categories }) }, {
       onSuccess: ({ data: saved }) => {
         setEdit(null);
@@ -191,6 +239,7 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
             {categories.map(category => {
               const fieldId = `${idPrefix}-${category.id}`;
               const errors = preview.issues.filter(issue => issue.categoryId === category.id);
+              const feedback = pasteFeedback?.categoryId === category.id ? pasteFeedback : null;
               const custom = !presetIds.has(category.id);
               return (
                 <ReportCategoryCard
@@ -210,6 +259,8 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
                   <ReportCategoryNumbers
                     id={fieldId} readOnly={readOnly} hasErrors={errors.length > 0}
                     value={category.numbers}
+                    aria-describedby={feedback ? `${fieldId}-paste` : undefined}
+                    onPaste={event => handleCategoryPaste(event, category)}
                     onChange={event => {
                       const numbers = event.target.value;
                       updateCategories(previous => previous.map(item => item.id === category.id ? { ...item, numbers } : item));
@@ -218,6 +269,15 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
                   {errors.length > 0 && <ul id={`${fieldId}-errors`} className="mt-2 space-y-1 text-xs text-destructive">
                     {errors.map(issue => <li key={issue.lineNumber}>Line {issue.lineNumber} · {issue.message}</li>)}
                   </ul>}
+                  {feedback && <div id={`${fieldId}-paste`} role="status" className="space-y-1 text-xs text-destructive">
+                    {feedback.error ? <p>{feedback.error}</p> : <>
+                      <p>{feedback.applied ? `${number(feedback.rejectedCount)} ${feedback.rejectedCount === 1 ? "line was" : "lines were"} skipped.` : "Nothing was pasted. Check the lines below."}</p>
+                      <ul className="space-y-1">
+                        {feedback.issues.map(issue => <li key={issue.lineNumber}>Line {issue.lineNumber} · {issue.message}</li>)}
+                      </ul>
+                      {feedback.rejectedCount > feedback.issues.length && <p>{number(feedback.rejectedCount - feedback.issues.length)} more rejected lines.</p>}
+                    </>}
+                  </div>}
                 </ReportCategoryCard>
               );
             })}
