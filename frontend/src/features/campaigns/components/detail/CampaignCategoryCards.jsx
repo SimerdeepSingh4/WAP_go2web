@@ -46,12 +46,12 @@ import api from "@/api/client";
 import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { initialCampaignReportRows, originalCampaignEntries } from "../../../../../../shared/campaignContacts.js";
-import { BASE_COLUMNS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeDuplicateRows } from "@campaign-sheet";
+import { BASE_COLUMNS, DEFAULT_REPORT_CATEGORY_LABELS, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeCampaignReportDuplicates, normalizeDuplicateRows, reportCategoryRole, reportCategoryRoles } from "@campaign-sheet";
 import { number, published } from "@/lib/format";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { useAuth } from "@/features/auth/hooks/useAuth";  
 import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "../../lib/draftStorage";
-import { countReportNumbers, findMovedDuplicateRows, findUnassignedReportRows, validateReportCategoryNumbers } from "../../lib/reportCategoryNumbers";
+import { buildReportCategoryEntries, countReportNumbers, findUnassignedReportRows, moveReportCategoryNumbers, validateReportCategoryNumbers } from "../../lib/reportCategoryNumbers";
 import { reportCreditPlan } from "../../lib/reportPreview";
 import OriginalUploadPreview from "../report/OriginalUploadPreview";
 import ExcelColumnsDialog from "../report/ExcelColumnsDialog";
@@ -78,7 +78,7 @@ const MAX_CATEGORY_NAME_LENGTH = 80;
 const DEFAULT_CARDS = [
   {
     key: "delivered",
-    label: "Delivered / Valid Numbers",
+    label: DEFAULT_REPORT_CATEGORY_LABELS.delivered,
     title: "Delivered / valid",
     description: "Successfully delivered messages to recipient",
     defaultBilling: "keep",
@@ -86,7 +86,7 @@ const DEFAULT_CARDS = [
   },
   {
     key: "duplicate",
-    label: "Duplicate Numbers",
+    label: DEFAULT_REPORT_CATEGORY_LABELS.duplicate,
     title: "Duplicates",
     description: "Duplicate numbers detected in submission",
     defaultBilling: "refund",
@@ -94,7 +94,7 @@ const DEFAULT_CARDS = [
   },
   {
     key: "wrong",
-    label: "Wrong Numbers",
+    label: DEFAULT_REPORT_CATEGORY_LABELS.wrong,
     title: "Wrong numbers",
     description: "Invalid format, wrong country code or wrong number",
     defaultBilling: "refund",
@@ -102,7 +102,7 @@ const DEFAULT_CARDS = [
   },
   {
     key: "non_whatsapp",
-    label: "Not on WhatsApp Numbers",
+    label: DEFAULT_REPORT_CATEGORY_LABELS.non_whatsapp,
     title: "Not on WhatsApp",
     description: "Numbers not registered on WhatsApp",
     defaultBilling: "refund",
@@ -115,8 +115,10 @@ function categoryNameError(value, cards, currentKey) {
   if (!name) return "Enter a category name.";
   if (name.length > MAX_CATEGORY_NAME_LENGTH) return `Use ${MAX_CATEGORY_NAME_LENGTH} characters or fewer.`;
   const normalized = name.toLowerCase();
+  const role = reportCategoryRole(name);
   if (cards.some(({ key, label, title }) => key !== currentKey && (
-    label.trim().toLowerCase() === normalized || title.trim().toLowerCase() === normalized
+    label.trim().toLowerCase() === normalized || title.trim().toLowerCase() === normalized ||
+    (role && role === reportCategoryRole(label))
   ))) return "A category with this name already exists.";
   return "";
 }
@@ -132,31 +134,22 @@ export default function CampaignCategoryCards({ campaign }) {
   const draftStorageQueue = useRef(Promise.resolve());
 
   const isCategorized = Boolean(campaign.campaignCreditCharge || campaign.category === "CAMPAIGN");
+  const savedRoles = useMemo(() => reportCategoryRoles(campaign.customRecipientTabs, campaign.recipientCategoryLabels),
+    [campaign.customRecipientTabs, campaign.recipientCategoryLabels]);
 
   /* ---------------- 1. Extract Original Upload Sequence ---------------- */
   // Preserves the EXACT sequence in which the user uploaded their phone numbers
   const originalUploadedNumbers = useMemo(() => {
     const rows = campaign.recipientEntries?.length ? campaign.recipientEntries : initialCampaignReportRows(campaign);
     const sorted = [...rows].sort((a, b) => Number(a.rowNumber) - Number(b.rowNumber));
-    return normalizeDuplicateRows(sorted).map((entry) => ({
+    return normalizeCampaignReportDuplicates(sorted, campaign).map((entry) => ({
       ...entry,
       rowNumber: Number(entry.rowNumber),
       phoneNumber: digits(entry.phoneNumber),
-      initialTab: entry.tabKey || (entry.status === "failed" ? "wrong" : "delivered"),
+      initialTab: entry.tabKey || (entry.status === "failed" ? savedRoles.wrong?.key : savedRoles.delivered?.key) || "all",
+      legacyDuplicate: Boolean(savedRoles.duplicate && entry.tabKey === savedRoles.duplicate.key && !entry.isDuplicate),
     }));
-  }, [campaign]);
-
-  const { knownNumbers, primarySlots, duplicateSlots } = useMemo(() => {
-    const knownNumbers = new Set();
-    const primarySlots = new Map();
-    const duplicateSlots = new Map();
-    for (const { phoneNumber, initialTab, isDuplicate } of originalUploadedNumbers) {
-      knownNumbers.add(phoneNumber);
-      const slots = isDuplicate || initialTab === "duplicate" ? duplicateSlots : primarySlots;
-      slots.set(phoneNumber, (slots.get(phoneNumber) ?? 0) + 1);
-    }
-    return { knownNumbers, primarySlots, duplicateSlots };
-  }, [originalUploadedNumbers]);
+  }, [campaign, savedRoles]);
   const originalReportRowCount = useMemo(() => (
     campaign.originalReportRowCount ?? originalCampaignEntries(campaign).length
   ), [campaign]);
@@ -187,9 +180,25 @@ export default function CampaignCategoryCards({ campaign }) {
       ...card,
       label: cardLabels[card.key] || card.label,
       title: cardLabels[card.key] || card.title || card.label,
+      description: cardLabels[card.key] && reportCategoryRole(cardLabels[card.key]) !== reportCategoryRole(card.label) ? undefined : card.description,
       defaultStatus: card.defaultStatus || card.deliveryStatus || ((card.defaultBilling || card.billingAction) === "refund" ? "failed" : "delivered"),
     }));
   }, [customCards, cardLabels]);
+  const roles = useMemo(() => reportCategoryRoles(customCards, cardLabels), [customCards, cardLabels]);
+  const duplicateKey = roles.duplicate?.key ?? null;
+  const deliveredKey = roles.delivered?.key ?? null;
+  const { knownNumbers, primarySlots, duplicateSlots } = useMemo(() => {
+    const knownNumbers = new Set();
+    const primarySlots = new Map();
+    const duplicateSlots = new Map();
+    for (const { phoneNumber, initialTab, isDuplicate, legacyDuplicate } of originalUploadedNumbers) {
+      knownNumbers.add(phoneNumber);
+      const repeats = duplicateKey && (isDuplicate || (legacyDuplicate && initialTab === duplicateKey));
+      const slots = repeats ? duplicateSlots : primarySlots;
+      slots.set(phoneNumber, (slots.get(phoneNumber) ?? 0) + 1);
+    }
+    return { knownNumbers, primarySlots, duplicateSlots };
+  }, [originalUploadedNumbers, duplicateKey]);
   const renameError = categoryNameError(renameValue, allCards, renameCard);
   const handleRenameCard = () => {
     if (!renameCard || renameError) return;
@@ -250,8 +259,9 @@ export default function CampaignCategoryCards({ campaign }) {
     }
 
     for (const item of originalUploadedNumbers) {
-      const target = buckets[item.initialTab] ? item.initialTab : "delivered";
-      buckets[target].push(item.phoneNumber);
+      const originalKey = campaign.spreadsheetRevision ? item.initialTab : savedRoles[item.initialTab]?.key ?? item.initialTab;
+      const target = Object.hasOwn(buckets, originalKey) ? originalKey : savedRoles.delivered?.key;
+      if (target) buckets[target].push(item.phoneNumber);
     }
 
     const texts = {};
@@ -328,24 +338,27 @@ export default function CampaignCategoryCards({ campaign }) {
   }, [originalUploadedNumbers]);
 
   /* ---------------- 5. Parse Number Counts per Card ---------------- */
-  const cardStats = useMemo(() => {
-    const stats = {};
-    const duplicateBilling = cardBillings.duplicate || "refund";
-    const duplicateValidation = validateReportCategoryNumbers(cardTexts.duplicate || "", {
-      knownNumbers,
-      duplicateSlots,
-      refundableNumbers: duplicateBilling === "refund" ? refundableNumbers : undefined,
-    });
+  const duplicateCard = allCards.find(({ key }) => key === duplicateKey);
+  const duplicateValidation = useMemo(() => validateReportCategoryNumbers(cardTexts[duplicateKey] || "", {
+    knownNumbers,
+    duplicateSlots,
+    refundableNumbers: (cardBillings[duplicateKey] || duplicateCard?.defaultBilling) === "refund" ? refundableNumbers : undefined,
+  }), [cardTexts, duplicateKey, knownNumbers, duplicateSlots, cardBillings, duplicateCard, refundableNumbers]);
+  const slotsOutsideDuplicates = useMemo(() => {
     const keptDuplicates = countReportNumbers(duplicateValidation.phoneNumbers);
-    const slotsOutsideDuplicates = new Map(primarySlots);
+    const slots = new Map(primarySlots);
     for (const [phone, count] of duplicateSlots) {
       const otherRows = (primarySlots.get(phone) ?? 0) + count - (keptDuplicates.get(phone) ?? 0);
-      slotsOutsideDuplicates.set(phone, Math.max(1, otherRows));
+      slots.set(phone, Math.max(1, otherRows));
     }
+    return slots;
+  }, [duplicateValidation, primarySlots, duplicateSlots]);
+  const cardStats = useMemo(() => {
+    const stats = {};
     for (const card of allCards) {
       const text = cardTexts[card.key] || "";
       const billing = cardBillings[card.key] || card.defaultBilling || "keep";
-      const validation = card.key === "duplicate" ? duplicateValidation : validateReportCategoryNumbers(text, {
+      const validation = card.key === duplicateKey ? duplicateValidation : validateReportCategoryNumbers(text, {
         knownNumbers,
         primarySlots: slotsOutsideDuplicates,
         refundableNumbers: billing === "refund" ? refundableNumbers : undefined,
@@ -357,36 +370,13 @@ export default function CampaignCategoryCards({ campaign }) {
       };
     }
     return stats;
-  }, [cardTexts, cardBillings, cardStatuses, allCards, knownNumbers, primarySlots, duplicateSlots, refundableNumbers]);
+  }, [cardTexts, cardBillings, cardStatuses, allCards, duplicateKey, duplicateValidation, knownNumbers, slotsOutsideDuplicates, refundableNumbers]);
 
   /* ---------------- 7. Auto-Sync Textarea Handler ---------------- */
-  // When admin pastes/types into cardKey:
-  // Removes those numbers from other cards so each number is in exactly one bucket
   const handleCardTextChange = (cardKey, newText) => {
-    if (cardKey === "duplicate") {
-      setCardTexts((prev) => ({ ...prev, [cardKey]: newText }));
-      return;
-    }
-    const { phoneNumbers } = validateReportCategoryNumbers(newText, { knownNumbers, primarySlots });
-    const pastedNumbers = new Set(phoneNumbers);
-
-    setCardTexts((prev) => {
-      const next = { ...prev, [cardKey]: newText };
-
-      // Auto-sync: remove any of these numbers from other cards
-      for (const otherKey of Object.keys(prev)) {
-        if (otherKey === cardKey || otherKey === "duplicate") continue;
-        const currentOtherText = prev[otherKey] || "";
-        if (!currentOtherText.trim()) continue;
-
-        const filteredLines = currentOtherText
-          .split(/\r\n?|\n/)
-          .filter((line) => !pastedNumbers.has(line.trim()));
-
-        next[otherKey] = filteredLines.join("\n");
-      }
-      return next;
-    });
+    setCardTexts((prev) => moveReportCategoryNumbers(prev, cardKey, newText, {
+      knownNumbers, primarySlots: slotsOutsideDuplicates, duplicateKey,
+    }));
   };
 
   /* ---------------- 8. Card Billing & Status Controls ---------------- */
@@ -483,16 +473,18 @@ export default function CampaignCategoryCards({ campaign }) {
 
   /* ---------------- 12. Delete Custom Category ---------------- */
   const handleDeleteCategory = (catKey, catLabel) => {
-    // Return any numbers in this card to "delivered"
     const numbersToReturn = (cardTexts[catKey] || "").trim();
-    if (numbersToReturn) {
+    const returnKey = deliveredKey === catKey ? null : deliveredKey;
+    if (numbersToReturn && returnKey) {
       setCardTexts((prev) => ({
         ...prev,
-        delivered: prev.delivered
-          ? `${prev.delivered}\n${numbersToReturn}`
+        [returnKey]: prev[returnKey]
+          ? `${prev[returnKey]}\n${numbersToReturn}`
           : numbersToReturn,
         [catKey]: "",
       }));
+    } else {
+      setCardTexts((prev) => ({ ...prev, [catKey]: "" }));
     }
     setCustomCards((prev) => prev.filter((c) => c.key !== catKey));
     setCardReasons((prev) => prev && Object.hasOwn(prev, catKey)
@@ -500,7 +492,7 @@ export default function CampaignCategoryCards({ campaign }) {
       : prev);
     toast.add({
       title: `Removed "${catLabel}"`,
-      description: "Any numbers were returned to Delivered.",
+      description: numbersToReturn && returnKey ? "Any numbers were returned to Delivered." : undefined,
       type: "info",
     });
   };
@@ -531,93 +523,25 @@ export default function CampaignCategoryCards({ campaign }) {
   // CRITICAL: Builds entries in the EXACT original sequence uploaded by the user!
   const [isDownloading, setIsDownloading] = useState(false);
   const currentEntries = useMemo(() => {
-      // Build a reverse map from phoneNumber -> { cardKey, cardLabel, billingAction, status }
-      const phoneToCardMap = new Map();
-      const cardDefaults = new Map();
-      const assignedOutsideDuplicates = new Set();
-      for (const card of allCards) {
-        const { billing, status, phoneNumbers } = cardStats[card.key];
-        const cardInfo = {
-          cardKey: card.key,
-          cardLabel: card.label,
-          billingAction: billing,
-          status,
-        };
-        cardDefaults.set(card.key, cardInfo);
-
-        for (const phone of phoneNumbers) {
-          if (card.key !== "duplicate") assignedOutsideDuplicates.add(phone);
-          if (card.key === "duplicate" && phoneToCardMap.has(phone)) continue;
-          phoneToCardMap.set(phone, cardInfo);
-        }
-      }
-
-      const fallbackCard = cardDefaults.get("delivered") || {
-        cardKey: "delivered",
-        cardLabel: "Delivered / Valid Numbers",
-        billingAction: "keep",
-        status: "delivered",
-      };
-
-      // Reconstruct final entries in the EXACT uploaded sequence
-      const finalEntries = [];
-      const accountedPhones = new Set();
-      const movedDuplicates = findMovedDuplicateRows(originalUploadedNumbers, assignedOutsideDuplicates, cardStats.duplicate.phoneNumbers);
-
-      for (const item of originalUploadedNumbers) {
-        const phone = item.phoneNumber;
-        accountedPhones.add(phone);
-        const cardInfo = phoneToCardMap.get(phone) || fallbackCard;
-
-        finalEntries.push({
-          notes: item.notes || "",
-          cells: item.cells || {},
-          rowNumber: item.rowNumber,
-          phoneNumber: phone,
-          status: cardInfo.status,
-          classification: cardInfo.cardKey,
-          category: cardInfo.cardLabel,
-          tabKey: cardInfo.cardKey,
-          billingAction: cardInfo.billingAction,
-          ...(movedDuplicates.has(item.rowNumber) ? { duplicateCategoryOverride: true } : {}),
-        });
-      }
-
-      // If admin pasted extra new numbers that weren't in the original upload, append them
-      let nextRow = finalEntries.reduce((max, row) => Math.max(max, row.rowNumber), 0) + 1;
-      for (const [phone, cardInfo] of phoneToCardMap.entries()) {
-        if (!accountedPhones.has(phone)) {
-          finalEntries.push({
-            rowNumber: nextRow++,
-            phoneNumber: phone,
-            status: cardInfo.status,
-            classification: cardInfo.cardKey,
-            category: cardInfo.cardLabel,
-            tabKey: cardInfo.cardKey,
-            billingAction: cardInfo.billingAction,
-          });
-        }
-      }
-
-      const duplicateCard = cardDefaults.get("duplicate");
-      return normalizeDuplicateRows(finalEntries, {
-        status: duplicateCard?.status,
-        billingAction: isCategorized ? duplicateCard?.billingAction : undefined,
-      });
-  }, [allCards, cardStats, isCategorized, originalUploadedNumbers]);
+    const entries = buildReportCategoryEntries(originalUploadedNumbers, allCards, cardStats, { duplicateKey, deliveredKey });
+    return normalizeDuplicateRows(entries, {
+      tabKey: duplicateKey,
+      firstTabKey: deliveredKey,
+      category: roles.duplicate?.label === DEFAULT_REPORT_CATEGORY_LABELS.duplicate ? undefined : roles.duplicate?.label,
+      status: cardStats[duplicateKey]?.status,
+      billingAction: isCategorized ? cardStats[duplicateKey]?.billing : undefined,
+    });
+  }, [allCards, cardStats, deliveredKey, duplicateKey, isCategorized, originalUploadedNumbers, roles]);
   const handleCheckCategories = () => {
-    const primaryNumbers = allCards.flatMap((card) => card.key === "duplicate" ? [] : cardStats[card.key].phoneNumbers);
+    const primaryNumbers = allCards.flatMap((card) => card.key === duplicateKey ? [] : cardStats[card.key].phoneNumbers);
     const tabs = new Map(currentEntries.map(({ rowNumber, tabKey }) => [rowNumber, tabKey]));
     const rows = originalUploadedNumbers.map((row) => row.isDuplicate ? { ...row, initialTab: tabs.get(row.rowNumber) } : row);
-    setMissingRows(findUnassignedReportRows(rows, primaryNumbers, cardStats.duplicate.phoneNumbers));
+    setMissingRows(findUnassignedReportRows(rows, primaryNumbers, cardStats[duplicateKey]?.phoneNumbers ?? [], duplicateKey));
   };
 
   const duplicateMoves = useMemo(() => {
-    const savedOverrides = new Map();
-    for (const row of originalUploadedNumbers) {
-      if (row.duplicateCategoryOverride) savedOverrides.set(row.rowNumber, row.initialTab);
-    }
-    return currentEntries.filter((row) => row.duplicateCategoryOverride && savedOverrides.get(row.rowNumber) !== row.tabKey);
+    const savedTabs = new Map(originalUploadedNumbers.map(({ rowNumber, initialTab }) => [rowNumber, initialTab]));
+    return currentEntries.filter((row) => row.duplicateCategoryOverride && savedTabs.get(row.rowNumber) !== row.tabKey);
   }, [currentEntries, originalUploadedNumbers]);
   const categoriesWithIneligibleRefunds = useMemo(() => {
     const categories = new Set();
@@ -641,6 +565,7 @@ export default function CampaignCategoryCards({ campaign }) {
     try {
       const response = await api.post(`/campaigns/${campaign._id}/recipient-report/export`, {
         entries: currentEntries, spreadsheetColumns: campaign.spreadsheetColumns, excelColumns,
+        customTabs: customCards, recipientCategoryLabels: cardLabels,
         recipientCategoryReasons: cardReasons,
         originalEntries: originalUploadedNumbers.map(({ rowNumber, phoneNumber }) => ({ rowNumber, phoneNumber })),
         cards: allCards.map((card) => {

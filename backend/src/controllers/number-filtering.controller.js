@@ -7,6 +7,7 @@ import { publicAccountIdentity } from "../helpers/account-identity.js";
 import { postCreditMovement } from "../services/credit-posting.service.js";
 import { appendAudit } from "../services/audit.service.js";
 import { notifyRole, notifyUser } from "../services/socket.service.js";
+import { loadArchivedReportRows } from "../services/report-archive-storage.js";
 import {
     FILTERING_RESULT_CATEGORIES, FILTERING_STATUSES, LEGACY_FILTERING_CATEGORY,
     matchCategorizedFilteringResults, matchFilteringResults, parseFilteringRows,
@@ -46,7 +47,10 @@ function findRequest(req, session) {
 async function readRows(requestId, kinds, session) {
     const chunks = await NumberFilterRowChunk.find({ requestId, kind: { $in: kinds } }).sort({ chunkIndex: 1 }).session(session).lean();
     const rows = Object.fromEntries(kinds.map(kind => [kind, []]));
-    for (const chunk of chunks) rows[chunk.kind].push(...chunk.rows);
+    for (const chunk of chunks) {
+        if (chunk.archive) rows[chunk.kind] = await loadArchivedReportRows(chunk.archive);
+        else rows[chunk.kind].push(...chunk.rows);
+    }
     return rows;
 }
 

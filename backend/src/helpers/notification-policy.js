@@ -3,18 +3,38 @@ import { publicAccountIdentity } from "./account-identity.js";
 export const notificationCategories = ["campaigns", "credits", "accounts", "system"];
 export const roleBase = (role) => role === "Super Admin" ? "/admin" : role === "Reseller" ? "/reseller" : "/user";
 
-export const DEFAULT_NOTIFICATION_RETENTION_DAYS = 30;
-export const DEFAULT_MAX_NOTIFICATIONS_PER_RECIPIENT = 200;
+const DAY_MS = 86_400_000;
+const DEFAULT_NOTIFICATION_RETENTION_DAYS = 7;
+const shorterRetentionByRole = new Map([["User", 3], ["Reseller", 5]]);
+export const DEFAULT_MAX_NOTIFICATIONS_PER_RECIPIENT = 50;
 
-export function notificationRetentionMs(overrideDays) {
-    const raw = overrideDays ?? process.env.NOTIFICATION_RETENTION_DAYS;
-    const parsed = Number(raw);
-    const days = Number.isFinite(parsed) && parsed >= 1 ? Math.min(365, parsed) : DEFAULT_NOTIFICATION_RETENTION_DAYS;
-    return Math.round(days * 86400000);
+export const notificationAttentionFilter = {
+    $or: [{ itemType: "transaction", fieldKey: "REQUEST" }, { priority: "urgent" }],
+};
+export const regularNotificationFilter = { $nor: notificationAttentionFilter.$or };
+
+export function nextNotificationExpiry(notification, createdAt = notification.createdAt ?? new Date()) {
+    const important = notificationAttentionFilter.$or.some(criteria =>
+        Object.entries(criteria).every(([field, value]) => notification[field] === value),
+    );
+    const roleDays = shorterRetentionByRole.get(notification.recipientRole);
+    const days = important ? DEFAULT_NOTIFICATION_RETENTION_DAYS : (roleDays ?? DEFAULT_NOTIFICATION_RETENTION_DAYS);
+    return new Date(createdAt.getTime() + days * DAY_MS);
 }
 
-export function nextNotificationExpiry(fromMs = Date.now(), overrideDays) {
-    return new Date(fromMs + notificationRetentionMs(overrideDays));
+export function expiredNotificationFilter(now) {
+    const cutoff = days => new Date(now.getTime() - days * DAY_MS);
+    return {
+        $or: [
+            { expiresAt: { $lte: now } },
+            { createdAt: { $lte: cutoff(DEFAULT_NOTIFICATION_RETENTION_DAYS) } },
+            ...Array.from(shorterRetentionByRole, ([recipientRole, days]) => ({
+                recipientRole,
+                ...regularNotificationFilter,
+                createdAt: { $lte: cutoff(days) },
+            })),
+        ],
+    };
 }
 
 export function maxNotificationsPerRecipient(overrideMax) {
@@ -25,10 +45,6 @@ export function maxNotificationsPerRecipient(overrideMax) {
     }
     return DEFAULT_MAX_NOTIFICATIONS_PER_RECIPIENT;
 }
-
-export const notificationAttentionFilter = {
-    $or: [{ itemType: "transaction", fieldKey: "REQUEST" }, { priority: "urgent" }],
-};
 
 export function notificationPriority(event) {
     const d = event.data || {};

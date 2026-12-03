@@ -2,18 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import mongoose from "mongoose";
-import { registerHooks } from "node:module";
 import xlsx from "xlsx";
 import { defaultExcelColumns } from "../../../shared/campaignSpreadsheet.js";
-
-const queueStub = `export const campaignQueue={on(){},close:async()=>{}};export const scheduleCampaignJob=async()=>null;export const cancelCampaignJob=async()=>false;export const getCampaignJobStatus=async()=>null;`;
-const hooks = registerHooks({
-  resolve(specifier, context, next) {
-    return specifier.endsWith("/queues/campaign.queue.js")
-      ? { url: `data:text/javascript,${encodeURIComponent(queueStub)}`, shortCircuit: true }
-      : next(specifier, context);
-  },
-});
 
 Object.assign(process.env, {
   MONGO_URI: "mongodb://127.0.0.1:1/unused",
@@ -640,6 +630,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     const categoryRows = xlsx.utils.sheet_to_json(workbook.Sheets.Categories, { header: 1 });
     assert.deepEqual(categoryRows.slice(1).map((row) => row.slice(2)), [["Sent", "Charged"], ["Congestion", "Refunded"]]);
     const recipientRows = xlsx.utils.sheet_to_json(workbook.Sheets["All recipients"], { header: 1 });
+    assert.equal(recipientRows[0][3], "Failure Reason");
     assert.deepEqual(recipientRows.find(([rowNumber]) => rowNumber === 1).slice(2, 4), ["Sent", "\u2014"]);
 
     const published = mockResponse();
@@ -654,6 +645,7 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.equal(downloaded.statusCode, 200);
     const publishedBook = xlsx.read(downloaded.body, { type: "buffer" });
     const reportRows = xlsx.utils.sheet_to_json(publishedBook.Sheets["Campaign Report"], { header: 1 });
+    assert.equal(reportRows[0][3], "Failure Reason");
     assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 1).slice(2, 4), ["Sent", "\u2014"]);
     assert.deepEqual(reportRows.find(([rowNumber]) => rowNumber === 11).slice(2, 4), ["Congestion", "Busy network"]);
   });
@@ -766,7 +758,6 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     assert.equal(evidence.summary.concerns.includes("Campaign settlements do not match their original debits and recorded refunds."), false);
   });
 
-  hooks.deregister();
   await mongoose.disconnect();
   await replSet.stop();
 });

@@ -38,10 +38,11 @@ before(async () => {
 
 after(async () => {
     delete process.env.NOTIFICATION_MAX_PER_USER;
-    delete process.env.NOTIFICATION_RETENTION_DAYS;
     await mongoose.disconnect();
     await mongo?.stop();
 });
+
+const DAY_MS = 86_400_000;
 
 function makeNotificationDocs(recipientId, count, baseTimeMs) {
     return Array.from({ length: count }, (_, idx) => {
@@ -87,27 +88,32 @@ test("pruneRecipientNotifications deletes oldest notifications first above cap a
     assert.equal(await PushDelivery.countDocuments({ userId: recipientId }), 4);
 });
 
-test("purgeOldNotifications removes expired or >30-day notifications and trims overflowing recipients oldest-first", async () => {
+test("purgeOldNotifications applies role and priority retention to existing inbox records", async () => {
     await Notification.deleteMany({});
     await PushDelivery.deleteMany({});
     const userA = new mongoose.Types.ObjectId();
     const userB = new mongoose.Types.ObjectId();
     const now = new Date();
-    const fortyDaysAgo = new Date(now.getTime() - 40 * 86400000);
-
-    const oldDoc = {
-        _id: new mongoose.Types.ObjectId(),
-        recipientId: userA,
-        recipientRole: "User",
-        eventId: "evt:old:1",
-        groupKey: "grp:old:1",
-        category: "system",
-        title: "Legacy 40-day notification",
-        href: "/user/notifications",
-        createdAt: fortyDaysAgo,
-        // Simulate older 90-day TTL row still in Mongo
-        expiresAt: new Date(fortyDaysAgo.getTime() + 90 * 86400000),
-    };
+    const legacyCases = [
+        { role: "User", age: 3, keep: false },
+        { role: "User", age: 2, keep: true },
+        { role: "Reseller", age: 5, keep: false },
+        { role: "Reseller", age: 4, keep: true },
+        { role: "Super Admin", age: 7, keep: false },
+        { role: "Super Admin", age: 6, keep: true },
+        { role: "User", age: 6, priority: "urgent", keep: true },
+        { role: "User", age: 7, priority: "urgent", keep: false },
+        { role: "Reseller", age: 6, itemType: "transaction", fieldKey: "REQUEST", keep: true },
+        { role: "Reseller", age: 7, itemType: "transaction", fieldKey: "REQUEST", keep: false },
+    ];
+    const legacyRecords = legacyCases.map(({ role, age, keep, ...fields }) => ({
+        keep,
+        document: {
+            ...makeNotificationDocs(new mongoose.Types.ObjectId(), 1, now.getTime() - age * DAY_MS)[0],
+            ...fields,
+            recipientRole: role,
+        },
+    }));
     const expiredTtlDoc = {
         _id: new mongoose.Types.ObjectId(),
         recipientId: userA,
@@ -134,17 +140,46 @@ test("purgeOldNotifications removes expired or >30-day notifications and trims o
     };
     const overflowDocs = makeNotificationDocs(userB, 5, now.getTime() - 20_000);
 
-    await Notification.collection.insertMany([oldDoc, expiredTtlDoc, recentDoc, ...overflowDocs]);
+    const legacyDocs = legacyRecords.map(record => record.document);
+    await Notification.collection.insertMany([...legacyDocs, expiredTtlDoc, recentDoc, ...overflowDocs]);
 
-    const result = await purgeOldNotifications({ now, retentionDays: 30, maxPerRecipient: 3 });
-    assert.equal(result.deletedExpired, 2);
+    const result = await purgeOldNotifications({ now, maxPerRecipient: 3 });
+    assert.equal(result.deletedExpired, 6);
     assert.equal(result.deletedOverflow, 2);
+
+    const keptLegacyIds = await Notification.distinct("_id", { _id: { $in: legacyDocs.map(doc => doc._id) } });
+    const expectedIds = legacyRecords.filter(record => record.keep).map(record => String(record.document._id));
+    assert.deepEqual(keptLegacyIds.map(String).sort(), expectedIds.sort());
 
     const userARemaining = await Notification.find({ recipientId: userA }).lean();
     assert.deepEqual(userARemaining.map((n) => n.title), ["Fresh notification"]);
 
     const userBRemaining = await Notification.find({ recipientId: userB }).sort({ createdAt: 1 }).lean();
     assert.deepEqual(userBRemaining.map((n) => n.title), ["Notice 3", "Notice 4", "Notice 5"]);
+});
+
+test("important notifications use seven-day expiry and survive the inbox cap", async () => {
+    const recipientId = new mongoose.Types.ObjectId();
+    const cases = [
+        { recipientRole: "User", priority: "urgent", days: 7 },
+        { recipientRole: "Reseller", itemType: "transaction", fieldKey: "REQUEST", days: 7 },
+        { recipientRole: "User", days: 3 },
+        { recipientRole: "Reseller", days: 5 },
+        { recipientRole: "Super Admin", days: 7 },
+    ];
+    const notifications = [];
+    for (const [index, { days, ...fields }] of cases.entries()) {
+        const groupKey = `retention:${index}`;
+        const notification = await upsertRecipientNotification({ recipientId, groupKey, payload: {
+            ...fields, eventId: groupKey, category: "system", title: groupKey, href: "/user/notifications",
+        } });
+        assert.equal(notification.expiresAt - notification.createdAt, days * DAY_MS);
+        notifications.push(notification);
+    }
+
+    await pruneRecipientNotifications(recipientId, 1);
+    const remaining = await Notification.distinct("_id", { recipientId });
+    assert.deepEqual(remaining.map(String).sort(), notifications.slice(0, 2).map(item => String(item._id)).sort());
 });
 
 test("upsertRecipientNotification and deliverEvent enforce NOTIFICATION_MAX_PER_USER automatically", async () => {
@@ -178,6 +213,22 @@ test("upsertRecipientNotification and deliverEvent enforce NOTIFICATION_MAX_PER_
         assert.equal(remaining.length, 2);
         assert.equal(remaining.some((row) => row.groupKey === "direct:1"), false);
         assert.equal(remaining.some((row) => row.groupKey === "direct:2"), true);
+        const expiryNotice = remaining.find(row => row.lastEventId === "expiry:cap:3");
+        assert.equal(expiryNotice.expiresAt - expiryNotice.createdAt, 3 * DAY_MS);
+
+        const oldDate = new Date(Date.now() - 4 * DAY_MS);
+        await Notification.collection.updateOne({ _id: expiryNotice._id }, { $set: { createdAt: oldDate } });
+        await deliverEvent({
+            kind: "expiry",
+            eventKey: "expiry:cap:4",
+            data: { userId: user._id, kind: "account", expired: false, version: expiryNotice.version + 1 },
+        });
+        const refreshed = await Notification.findById(expiryNotice._id).lean();
+        assert.equal(refreshed.lastEventId, "expiry:cap:4");
+        assert.ok(refreshed.createdAt > oldDate);
+        assert.equal(refreshed.expiresAt - refreshed.createdAt, 3 * DAY_MS);
+        await purgeOldNotifications();
+        assert.ok(await Notification.exists({ _id: refreshed._id }));
     } finally {
         delete process.env.NOTIFICATION_MAX_PER_USER;
     }

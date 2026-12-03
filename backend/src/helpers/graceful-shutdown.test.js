@@ -14,8 +14,7 @@ test("gracefulShutdown closes workers/server before Mongoose and Redis and ignor
         getIO: () => ({ close(cb) { order.push("io"); cb(); } }),
         closeNotificationWorker: async () => { order.push("notif"); },
         closeCreditReconciliationWorker: async () => { order.push("recon"); },
-        closeCampaignWorker: async () => { order.push("campaignWorker"); },
-        campaignQueue: { async close() { order.push("campaignQueue"); } },
+        closeReportArchiveWorker: async () => { order.push("archive"); },
         mongooseConnection: { readyState: 1, async close() { order.push("mongo"); } },
         redisClient: { status: "ready", async quit() { order.push("redis"); } },
         exit: (code) => exits.push(code),
@@ -25,8 +24,8 @@ test("gracefulShutdown closes workers/server before Mongoose and Redis and ignor
     await Promise.all([shutdown("SIGTERM"), shutdown("SIGINT")]);
 
     assert.deepEqual(exits, [0]);
-    assert.ok(order.indexOf("http") < order.indexOf("mongo"));
-    assert.ok(order.indexOf("campaignWorker") < order.indexOf("redis"));
+    assert.deepEqual(order.slice(-2), ["mongo", "redis"]);
+    assert.deepEqual(order.slice(0, -2).sort(), ["archive", "http", "idle", "io", "notif", "recon"]);
     assert.equal(order.filter(item => item === "mongo").length, 1);
 });
 

@@ -1,4 +1,4 @@
-import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, maskSheetPhoneNumbers, normalizeDuplicateRows } from "../../../../../shared/campaignSpreadsheet.js";
+import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates } from "../../../../../shared/campaignSpreadsheet.js";
 import { failureReportSheet } from "../../../../../shared/campaignFailure.js";
 import { campaignCreditsForRefunds } from "../../../../../shared/campaignCreditPricing.js";
 
@@ -37,7 +37,8 @@ export function buildCampaignReportPreview(campaign) {
     return { ...campaign, publishedSpreadsheet: maskNumbers ? maskSheetPhoneNumbers(failedSheet) : failedSheet };
   }
   const categorized = campaign.category === "CAMPAIGN" || Boolean(campaign.campaignCreditCharge);
-  const entries = categorized ? campaign.recipientEntries || [] : normalizeDuplicateRows(campaign.recipientEntries || []);
+  const storedEntries = campaign.recipientEntries || [];
+  const entries = categorized ? storedEntries : normalizeCampaignReportDuplicates(storedEntries, campaign);
   const rawSheet = buildPublishedSheet(entries, campaign.spreadsheetColumns, campaign.recipientCategoryReasons);
   const sheet = maskNumbers ? maskSheetPhoneNumbers(rawSheet) : rawSheet;
   const creditPlan = reportCreditPlan(campaign, entries);

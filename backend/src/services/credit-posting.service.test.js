@@ -2,15 +2,12 @@ import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { registerHooks } from "node:module";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { CAMPAIGN_CREDITS, NUMBER_FILTERING_CREDITS } from "../helpers/credit-categories.js";
 import { purchaseTotalPaisa } from "../helpers/credit-purchase-price.js";
 
 Object.assign(process.env, { MONGO_URI: "mongodb://127.0.0.1:1/unused", JWT_SECRET: "posting-test", REDIS_HOST: "127.0.0.1", REDIS_PORT: "6379", REDIS_PASSWORD: "test-only", AUDIT_SIGNING_KEY: "credit-posting-test-signing-key-123456789", DOTENV_CONFIG_QUIET: "true" });
-const queueStub = `export const campaignQueue={on(){},close:async()=>{}};export const scheduleCampaignJob=async()=>null;export const cancelCampaignJob=async()=>false;export const getCampaignJobStatus=async()=>null;`;
-const hooks = registerHooks({ resolve(specifier, context, next) { return specifier.endsWith("/queues/campaign.queue.js") ? { url: `data:text/javascript,${encodeURIComponent(queueStub)}`, shortCircuit: true } : next(specifier, context); } });
 let replica, User, Wallet, Transaction, Campaign, AuditEvent, CreditOperation, CreditPurchase, CreditPurchaseRate, NumberFilterRequest, service, operations, guard, evidence, controllers, campaigns;
 const oid = () => new mongoose.Types.ObjectId();
 const admin = { _id: oid(), role: "Super Admin", username: "Posting administrator", status: "active" };
@@ -50,7 +47,7 @@ before(async () => {
     await Promise.all([Wallet, Transaction, AuditEvent, CreditOperation, CreditPurchase, CreditPurchaseRate, NumberFilterRequest, ...Object.values(reconciliation)].map(model => model.createIndexes()));
     await User.collection.insertOne({ ...admin, email: "posting-admin@example.test", password: "unused" });
 });
-after(async () => { hooks.deregister(); await mongoose.disconnect(); await replica?.stop(); });
+after(async () => { await mongoose.disconnect(); await replica?.stop(); });
 
 test("categorized debits and refunds preserve the other category and legacy balance", async () => {
     const user = await account("User", 6);

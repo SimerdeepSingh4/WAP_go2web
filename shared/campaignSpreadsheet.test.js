@@ -6,7 +6,9 @@ import {
   createSheetEvaluator,
   buildPublishedSheet,
   buildFormattedReportTable,
+  normalizeCampaignReportDuplicates,
   normalizeReportCategoryReasons,
+  reportCategoryRoles,
 } from "./campaignSpreadsheet.js";
 
 const columns = (formula) => normalizeColumns([...BASE_COLUMNS, { id: "result", label: "Result", letter: "F", formula }]);
@@ -19,6 +21,29 @@ const result = (formula, data = rows) => {
   const engine = createSheetEvaluator(data, cols);
   return data.map((row) => engine.get(row, cols[5]));
 };
+
+test("named categories control the built-in roles without changing saved category IDs", () => {
+  const renamed = { recipientCategoryLabels: {
+    delivered: "Under review", duplicate: "Provider rejected", wrong: "Needs check", non_whatsapp: "Carrier rejected",
+  } };
+  assert.deepEqual(reportCategoryRoles([], renamed.recipientCategoryLabels), {});
+  const entries = [
+    { rowNumber: 1, phoneNumber: "919876543210", tabKey: "delivered", status: "delivered", billingAction: "keep" },
+    { rowNumber: 2, phoneNumber: "919876543210", tabKey: "duplicate", status: "sent", billingAction: "keep" },
+  ];
+  const normalized = normalizeCampaignReportDuplicates(entries, renamed);
+  assert.equal(normalized[1].tabKey, "duplicate");
+  assert.equal(normalized[1].status, "sent");
+  assert.equal(normalized[1].billingAction, "keep");
+  assert.equal(normalized[1].isDuplicate, true);
+
+  const roles = [{ key: "custom_repeat", label: "  DUPLICATE  " }, { key: "custom_success", label: "Delivered" }];
+  assert.equal(reportCategoryRoles(roles, renamed.recipientCategoryLabels).delivered.key, "custom_success");
+  const custom = normalizeCampaignReportDuplicates(entries, { ...renamed, customRecipientTabs: roles });
+  assert.equal(custom[0].tabKey, "delivered");
+  assert.equal(custom[1].tabKey, "custom_repeat");
+  assert.equal(custom[1].billingAction, "refund");
+});
 
 test("formulas use permanent All indexes across filtering, row moves, and column reordering", () => {
   const cols = columns('=IF(D{row}="refund",0,LEN(A{row}))');
@@ -78,7 +103,7 @@ test("buildFormattedReportTable formats headers and cells for both new and legac
     { rowNumber: 17, phoneNumber: "9198XXXXXX66", status: "failed", category: "Not on WhatsApp Numbers", billingAction: "refund", notes: "" },
   ];
   const expected = [
-    ["Row No.", "Recipient Number", "Delivery Status", "Delivery Reason", "Credit Status", "Notes"],
+    ["Row No.", "Recipient Number", "Delivery Status", "Failure Reason", "Credit Status", "Notes"],
     [1, "9163XXXXXX33", "Delivered", "\u2014", "Charged", ""],
     [4, "9188XXXXXX60", "Failed", "Invalid Number", "Refunded", ""],
     [17, "9198XXXXXX66", "Failed", "Not on WhatsApp", "Refunded", ""],
@@ -96,13 +121,15 @@ test("buildFormattedReportTable formats headers and cells for both new and legac
   ];
   const legacyPublished = buildPublishedSheet(sampleEntries, legacyColumns);
   assert.deepEqual(buildFormattedReportTable(legacyPublished).rows, expected);
+  const legacyLayout = [{ id: "category", label: "Delivery Reason" }];
+  assert.equal(buildFormattedReportTable(legacyPublished, legacyLayout).header[0], "Failure Reason");
 
   const customSheet = buildPublishedSheet(
     [{ rowNumber: 2, phoneNumber: "9199XXXXXX00", status: "failed", category: "Blocked Number", billingAction: "keep", notes: "Retry later", cells: { extra: "VIP" } }],
     [...BASE_COLUMNS, { id: "extra", label: "Segment", letter: "F" }]
   );
   assert.deepEqual(buildFormattedReportTable(customSheet).rows, [
-    ["Row No.", "Recipient Number", "Delivery Status", "Delivery Reason", "Credit Status", "Notes", "Segment"],
+    ["Row No.", "Recipient Number", "Delivery Status", "Failure Reason", "Credit Status", "Notes", "Segment"],
     [2, "9199XXXXXX00", "Failed", "Blocked Number", "Charged", "Retry later", "VIP"],
   ]);
 });
@@ -156,5 +183,5 @@ test("delivery status controls failure reason and an explicit reason is kept ind
   ]);
   assert.throws(() => normalizeReportCategoryReasons({ wrong: { delivered: "Invalid Number" } }), /delivery reason/);
   const sheet = buildPublishedSheet(entries, BASE_COLUMNS, categoryReasons);
-  assert.equal(buildFormattedReportTable(sheet, [{ id: "category", label: "Failure Reason" }]).header[0], "Delivery Reason");
+  assert.equal(buildFormattedReportTable(sheet, [{ id: "category", label: "Reason for review" }]).header[0], "Reason for review");
 });

@@ -25,11 +25,11 @@ Code references · [Wallet model](backend/src/models/wallet.model.js) · [Credit
 
 Campaign creation rejects the full request if any supplied line fails the digits-only 10–12 digit validation. It preserves original occurrences, deduplicates exact valid strings for the recipient list and debits submitted row count × ratePerMsg when the campaign is created, including duplicate occurrences. The client uses the submitted row count too.
 
-Campaign operation is manual. The BullMQ campaign worker keeps compatibility with old jobs and performs no delivery. Super Admin records status and publishes reports. The app has spreadsheet draft/publish, manual metrics and legacy report/recipient update paths that can affect credits. Pending or scheduled cancellation can refund the outstanding charge. Failure publication refunds the remaining legacy charge. Settled campaign deletion preserves the ledger. There is no automated sent/delivered source in the worker.
+Campaign operation is manual. Super Admin records status and publishes reports. The app has spreadsheet draft/publish, manual metrics and legacy report/recipient update paths that can affect credits. Pending or scheduled cancellation can refund the outstanding charge. Failure publication refunds the remaining legacy charge. Settled campaign deletion preserves the ledger.
 
 The admin campaign detail “Filter numbers” action classifies existing report rows and previews changes using known categories. Report search, recipient tracking and input syntax validation also exist. A customer-facing filtering request and a place for admins to paste and publish external results are new.
 
-Code references · [Campaign controller](backend/src/controllers/campaign.controller.js) · [Campaign worker](backend/src/workers/campaign.worker.js) · [Shared phone validation](shared/campaignRecipients.js) · [Campaign estimate](frontend/src/features/campaigns/lib/submission.js) · [Admin report filter](frontend/src/features/campaigns/lib/filterRecipients.js)
+Code references · [Campaign controller](backend/src/controllers/campaign.controller.js) · [Shared phone validation](shared/campaignRecipients.js) · [Campaign estimate](frontend/src/features/campaigns/lib/submission.js) · [Admin report filter](frontend/src/features/campaigns/lib/filterRecipients.js)
 
 ### Ledger, safeguards and downstream consumers
 

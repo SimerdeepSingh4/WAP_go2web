@@ -21,7 +21,7 @@ const notificationSchema = new mongoose.Schema({
     managed: { type: Boolean, default: false },
     readAt: { type: Date, default: null },
     archivedAt: { type: Date, default: null },
-    expiresAt: { type: Date, default: () => nextNotificationExpiry() },
+    expiresAt: { type: Date, default() { return nextNotificationExpiry(this ?? {}); } },
 }, { timestamps: true });
 notificationSchema.index({ recipientId: 1, groupKey: 1 }, { unique: true });
 notificationSchema.index({ eventId: 1, recipientId: 1 });

@@ -24,7 +24,7 @@ Push previews contain no private campaign or financial information. Subscription
 - Push alerts are skipped when that device has a visible dashboard, or the notification is already read or archived. In-app history remains available.
 - Users see their own notifications. Resellers also see managed users they created and still manage. Admins receive relevant administrative events. Permission is rechecked when reading and before push delivery.
 - Low-balance notifications occur when a balance crosses below the owner's configured threshold. A threshold of zero disables this alert. Expiry reminders are deduplicated by expiry date.
-- Inbox history lasts 90 days. Completed queue records expire after seven days; failed jobs remain available for inspection and retry.
+- Inbox history lasts three days for users, five days for resellers, and seven days for Super Admins. Urgent alerts and credit requests last seven days for every role. The default limit is 50 inbox records per recipient, with important notifications kept until they expire. Completed delivery records expire after seven days. Failed jobs remain available for inspection and retry.
 
 Browser services, device settings and permissions can delay or prevent OS alerts. The persistent in-app inbox is the authoritative history.
 

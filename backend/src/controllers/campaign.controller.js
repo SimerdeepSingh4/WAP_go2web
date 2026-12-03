@@ -9,10 +9,10 @@ import fs from "fs";
 import path from "path";
 import cloudinary, { isCloudinaryConfigured } from "../config/cloudinary.config.js";
 import { notifyUser, notifyRole, notifyReseller } from "../services/socket.service.js";
-import { scheduleCampaignJob, cancelCampaignJob } from "../queues/campaign.queue.js";
 import xlsx from "xlsx";
 import { loadSpreadsheetRows, saveSpreadsheetRows } from "../helpers/spreadsheet-storage.js";
-import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeDuplicateRows, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
+import CampaignSpreadsheetChunk from "../models/campaignSpreadsheet.model.js";
+import { normalizeColumns, normalizeExcelColumns, normalizeReportCategoryReasons, buildPublishedSheet, maskReportPhoneNumber, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, buildFormattedReportTable, formatReportDeliveryStatus, REPORT_DELIVERY_STATUSES } from "../../../shared/campaignSpreadsheet.js";
 import { creditAmount, creditsForCount, creditDifference, creditTransactionOptions } from "../helpers/credit-amount.js";
 import { LEGACY_CREDITS } from "../helpers/credit-categories.js";
 import { startCreditSession, saveCreditReceipt, creditPostingKey, creditErrorDetails, abortCreditSession, runCreditTransaction } from "../helpers/credit-operation.js";
@@ -404,12 +404,13 @@ export const exportRecipientDraft = async (req, res) => {
         if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only Super Admin can export draft recipients." });
         const campaign = await campaignModel.findById(req.params.id);
         if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
-        const { entries, spreadsheetColumns, excelColumns = campaign.excelColumns, cards = [], originalEntries = [], recipientCategoryReasons } = req.body;
+        const { entries, spreadsheetColumns, excelColumns = campaign.excelColumns, cards = [], originalEntries = [], recipientCategoryReasons, customTabs = campaign.customRecipientTabs, recipientCategoryLabels = campaign.recipientCategoryLabels } = req.body;
         if (!Array.isArray(entries) || !entries.length) return res.status(400).json({ success: false, message: "Add recipient numbers before downloading." });
         if (!Array.isArray(cards) || cards.length > 40 || cards.some((card) => !card || typeof card.key !== "string" || typeof card.label !== "string")) return res.status(400).json({ success: false, message: "Invalid recipient cards." });
         if (!Array.isArray(originalEntries)) return res.status(400).json({ success: false, message: "Invalid original recipient list." });
         const reasons = recipientCategoryReasons === undefined ? campaign.recipientCategoryReasons : normalizeReportCategoryReasons(recipientCategoryReasons);
-        const sheet = buildPublishedSheet(usesCampaignCredits(campaign) ? entries : normalizeDuplicateRows(entries), spreadsheetColumns, reasons);
+        const reportEntries = usesCampaignCredits(campaign) ? entries : normalizeCampaignReportDuplicates(entries, { customRecipientTabs: customTabs, recipientCategoryLabels });
+        const sheet = buildPublishedSheet(reportEntries, spreadsheetColumns, reasons);
         const workbook = xlsx.utils.book_new();
         const names = new Set();
         const append = (label, rows, firstColumnWidth = 10) => {
@@ -1074,16 +1075,6 @@ export const createCampaign = async (req, res) => {
             });
         }
 
-        // ── BullMQ: Enqueue for Delayed Scheduling or Background Execution ──
-        // Submission alone never approves a campaign for dispatch.
-        if (newCampaign.status === "ongoing") {
-            try {
-                await scheduleCampaignJob(newCampaign);
-            } catch (queueErr) {
-                console.error("[BullMQ] Failed to enqueue campaign job:", queueErr.message);
-            }
-        }
-
         let notice = "";
         if (duplicateOccurrences > 0 && invalidCount > 0) {
             notice = ` (${duplicateOccurrences} duplicates removed, ${invalidCount} invalid numbers rejected: ${invalidList.slice(0, 5).join(", ")}${invalidList.length > 5 ? "..." : ""})`;
@@ -1479,13 +1470,6 @@ export const updateCampaignStatus = async (req, res) => {
             }, creditTransactionOptions);
         } finally { await session.endSession(); }
         if (previousStatus === status) return res.status(200).json({ success: true, message: "Campaign already has this status.", data: campaign });
-        try {
-            if ((status === "ongoing" || status === "scheduled") && !campaign.manualStatusOverride) {
-                await scheduleCampaignJob(campaign);
-            } else {
-                await cancelCampaignJob(id);
-            }
-        } catch (error) { console.error("[BullMQ] Status saved, but queue update failed:", error.message); }
 
         notifyUser(campaign.userId, "CAMPAIGN_UPDATED", {
             campaignId: campaign._id,
@@ -2063,7 +2047,10 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
         if (req.body.status === "failed") { const error = new Error("Select Failed on the campaign before preparing its failure report."); error.statusCode = 409; throw error; }
 
         const categorized = usesCampaignCredits(campaign);
-        if (!categorized) entries = normalizeDuplicateRows(entries);
+        if (!categorized) entries = normalizeCampaignReportDuplicates(entries, {
+            customRecipientTabs: customTabs ?? campaign.customRecipientTabs,
+            recipientCategoryLabels: recipientCategoryLabels ?? campaign.recipientCategoryLabels,
+        });
         const spreadsheetSave = saveMode === "draft" || saveMode === "publish";
         if (saveMode === "publish" && req.body.status && req.body.status !== "completed") { const error = new Error("A completed report must be published as Completed. Use the failure report for a failed campaign."); error.statusCode = 400; throw error; }
         if (saveMode && !spreadsheetSave) throw new Error("Invalid spreadsheet save mode.");
@@ -2422,9 +2409,6 @@ export const cancelScheduledCampaign = async (req, res) => {
                 await liveCampaign.save({ session });
         }, { attempts: 1, walletIds: [campaign.userId] });
 
-        try { await cancelCampaignJob(id); }
-        catch (error) { console.error("[BullMQ] Campaign cancelled, but queue cleanup failed:", error.message); }
-
         if (refundInfo) {
             notifyUser(campaign.userId, "WALLET_UPDATED", {
                 campaignId: campaign._id,
@@ -2488,10 +2472,6 @@ export const rescheduleCampaign = async (req, res) => {
         campaign.scheduledTime = newDate;
         await campaign.save();
 
-        if (campaign.status === "scheduled") {
-            await scheduleCampaignJob(campaign);
-        }
-
         const updateData = {
             campaignId: campaign._id,
             campaignTitle: campaign.campaignTitle,
@@ -2544,8 +2524,6 @@ export const launchCampaignNow = async (req, res) => {
         campaign.scheduledTime = null;
         campaign.campaignStartDate = new Date();
         await campaign.save();
-
-        await scheduleCampaignJob(campaign);
 
         const updateData = {
             campaignId: campaign._id,
@@ -2615,11 +2593,9 @@ export const deleteCampaign = async (req, res) => {
             }
             // Publishing settles credits. Deleting a reported campaign must
             // preserve its final charges, refunds, and immutable ledger.
+            await CampaignSpreadsheetChunk.deleteMany({ campaignId: campaign._id }, { session });
             await campaignModel.deleteOne({ _id: campaign._id }).session(session);
         }, creditTransactionOptions);
-        // External queue work happens only after the database commits.
-        try { await cancelCampaignJob(campaign._id); }
-        catch (error) { console.warn("[deleteCampaign] Could not cancel queue job:", error.message); }
         return res.status(200).json({ success: true, message: "Campaign deleted successfully. Credit transactions have been kept." });
     } catch (error) {
         console.error("Delete campaign error:", error);

@@ -1,6 +1,7 @@
 import mongoose from "mongoose";
 import { isCreditQuantity } from "../helpers/credit-categories.js";
 import { FILTERING_STATUSES } from "../../../shared/numberFiltering.js";
+import { reportRowArchiveSchema } from "../services/report-archive-storage.js";
 
 const { ObjectId } = mongoose.Schema.Types;
 const resultCategory = new mongoose.Schema({
@@ -40,6 +41,7 @@ const chunk = new mongoose.Schema({
     kind: { type: String, enum: ["submitted", "draft", "published"], required: true },
     chunkIndex: { type: Number, required: true, validate: isCreditQuantity },
     rows: { type: [row], required: true },
+    archive: { type: reportRowArchiveSchema, default: undefined },
 });
 chunk.index({ requestId: 1, kind: 1, chunkIndex: 1 }, { unique: true });
 

@@ -12,7 +12,7 @@ export const redisConnection = {
 export const redisClient = new Redis(redisConnection);
 
 redisClient.on("connect", () => {
-    console.log("Redis client connected for BullMQ queue operations");
+    console.log("Redis client connected");
 });
  
 redisClient.on("error", (err) => {

@@ -38,4 +38,4 @@ export function normalizeCampaignCtaLabel(value, fallback) {
     const label = value?.trim() || fallback;
     if (label.length > CTA_LABEL_LIMIT) throw new Error(`Button labels must be ${CTA_LABEL_LIMIT} characters or fewer.`);
     return label;
-}
+}               

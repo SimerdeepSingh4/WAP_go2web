@@ -7,8 +7,7 @@ export function createGracefulShutdown({
     getIO,
     closeNotificationWorker,
     closeCreditReconciliationWorker,
-    closeCampaignWorker,
-    campaignQueue,
+    closeReportArchiveWorker,
     mongooseConnection,
     redisClient,
     timeoutMs = 10_000,
@@ -56,8 +55,7 @@ export function createGracefulShutdown({
             const results = await Promise.allSettled([
                 closeNotificationWorker?.(),
                 closeCreditReconciliationWorker?.(),
-                closeCampaignWorker?.(),
-                campaignQueue?.close?.(),
+                closeReportArchiveWorker?.(),
                 closeSocket(),
                 closeHttp(),
             ]);

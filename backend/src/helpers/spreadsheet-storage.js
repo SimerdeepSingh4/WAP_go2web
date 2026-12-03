@@ -1,7 +1,9 @@
 import chunkModel from "../models/campaignSpreadsheet.model.js";
+import { loadArchivedReportRows } from "../services/report-archive-storage.js";
 
 export async function loadSpreadsheetRows(campaignId, kind, session = null) {
     const chunks = await chunkModel.find({ campaignId, kind }).sort({ chunkIndex: 1 }).session(session).lean();
+    if (chunks[0]?.archive) return loadArchivedReportRows(chunks[0].archive);
     return chunks.flatMap((chunk) => chunk.rows);
 }
 

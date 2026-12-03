@@ -1,17 +1,7 @@
 import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
-import { registerHooks } from "node:module";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
-
-const queueStub = "export const campaignQueue={on(){},close:async()=>{}};export const scheduleCampaignJob=async()=>null;export const cancelCampaignJob=async()=>false;export const getCampaignJobStatus=async()=>null;";
-const hooks = registerHooks({
-    resolve(specifier, context, next) {
-        return specifier.endsWith("/queues/campaign.queue.js")
-            ? { url: `data:text/javascript,${encodeURIComponent(queueStub)}`, shortCircuit: true }
-            : next(specifier, context);
-    },
-});
 
 Object.assign(process.env, {
     MONGO_URI: "mongodb://127.0.0.1/campaign-daily-usage-test",
@@ -25,7 +15,6 @@ Object.assign(process.env, {
 const { default: userModel } = await import("../models/user.model.js");
 const { default: campaignModel } = await import("../models/campaign.model.js");
 const { NotificationEvent } = await import("../models/notification.model.js");
-const { default: redisClient } = await import("../config/redis.js");
 const { getCampaignDailyUsage } = await import("./campaign.controller.js");
 
 let mongo;
@@ -37,8 +26,6 @@ before(async () => {
 });
 
 after(async () => {
-    hooks.deregister();
-    redisClient.disconnect();
     await mongoose.disconnect();
     await mongo?.stop();
 });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { findMovedDuplicateRows, findUnassignedReportRows, validateReportCategoryNumbers } from "./reportCategoryNumbers.js";
+import { buildReportCategoryEntries, findUnassignedReportRows, moveReportCategoryNumbers, validateReportCategoryNumbers } from "./reportCategoryNumbers.js";
 
 const knownNumbers = new Set(["919876543210", "919876543211", "123", "invalid"]);
 
@@ -97,10 +97,66 @@ test("moves removed duplicates to the assigned category and preserves prior row 
     { rowNumber: 2, phoneNumber, initialTab: "delivered", isDuplicate: true },
     { rowNumber: 3, phoneNumber, initialTab: "duplicate", isDuplicate: true },
   ];
-  const primaryNumbers = new Set([phoneNumber]);
+  const cards = [{ key: "delivered", label: "Delivered" }, { key: "duplicate", label: "Duplicates" }];
+  const getTabs = (numberOfDuplicates) => buildReportCategoryEntries(rows, cards, {
+    delivered: { phoneNumbers: [phoneNumber], status: "delivered", billing: "keep" },
+    duplicate: { phoneNumbers: Array(numberOfDuplicates).fill(phoneNumber), status: "failed", billing: "refund" },
+  }, { duplicateKey: "duplicate", deliveredKey: "delivered" }).map(({ tabKey }) => tabKey);
+  assert.deepEqual(getTabs(1), ["delivered", "delivered", "duplicate"]);
+  assert.deepEqual(getTabs(0), ["delivered", "delivered", "delivered"]);
+  assert.deepEqual(getTabs(2), ["delivered", "duplicate", "duplicate"]);
+});
 
-  assert.deepEqual([...findMovedDuplicateRows(rows, primaryNumbers, [phoneNumber])], [2]);
-  assert.deepEqual(findMovedDuplicateRows(rows, primaryNumbers, []), new Set([2, 3]));
-  assert.equal(findMovedDuplicateRows(rows, primaryNumbers, [phoneNumber, phoneNumber]).size, 0);
-  assert.equal(findMovedDuplicateRows(rows, new Set(), []).size, 0);
+test("editing a renamed duplicate box accepts singletons and preserves other occurrences and their billing", () => {
+  const repeated = "919876543210";
+  const singleton = "919876543211";
+  const primarySlots = new Map([[repeated, 2], [singleton, 1]]);
+  const texts = { delivered: [repeated, singleton].join("\n"), duplicate: repeated };
+  const options = { knownNumbers, primarySlots, duplicateKey: null };
+  const updated = moveReportCategoryNumbers(texts, "duplicate", [repeated, singleton].join("\n"), options);
+  assert.equal(updated.delivered, repeated);
+
+  const selected = validateReportCategoryNumbers(updated.duplicate, options);
+  assert.equal(selected.errorCount, 0);
+  const entries = buildReportCategoryEntries([
+    { rowNumber: 1, phoneNumber: repeated, initialTab: "delivered" },
+    { rowNumber: 2, phoneNumber: repeated, initialTab: "duplicate", isDuplicate: true },
+    { rowNumber: 3, phoneNumber: singleton, initialTab: "delivered" },
+  ], [{ key: "delivered", label: "Delivered" }, { key: "duplicate", label: "Provider rejected" }], {
+    delivered: { phoneNumbers: [repeated], status: "delivered", billing: "keep" },
+    duplicate: { ...selected, status: "failed", billing: "refund" },
+  }, { duplicateKey: null, deliveredKey: "delivered" });
+  assert.deepEqual(entries.map(({ rowNumber, tabKey, billingAction }) => [rowNumber, tabKey, billingAction]), [
+    [1, "delivered", "keep"], [2, "duplicate", "refund"], [3, "duplicate", "refund"],
+  ]);
+});
+
+test("a custom Duplicate box accepts only the extra occurrence and wins its own row", () => {
+  const repeated = "919876543210";
+  const singleton = "919876543211";
+  const selected = validateReportCategoryNumbers([repeated, singleton].join("\n"), {
+    knownNumbers, duplicateSlots: new Map([[repeated, 1]]),
+  });
+  assert.deepEqual(selected.phoneNumbers, [repeated]);
+  assert.match(selected.errors[0].message, /no duplicate row/);
+  const entries = buildReportCategoryEntries([
+    { rowNumber: 1, phoneNumber: repeated, initialTab: "delivered" },
+    { rowNumber: 2, phoneNumber: repeated, initialTab: "duplicate", isDuplicate: true },
+  ], [{ key: "delivered", label: "Delivered" }, { key: "custom_repeat", label: "Duplicate" }], {
+    delivered: { phoneNumbers: [repeated], status: "delivered", billing: "keep" },
+    custom_repeat: { ...selected, status: "failed", billing: "refund" },
+  }, { duplicateKey: "custom_repeat", deliveredKey: "delivered" });
+  assert.deepEqual(entries.map(({ rowNumber, tabKey }) => [rowNumber, tabKey]), [[1, "delivered"], [2, "custom_repeat"]]);
+});
+
+test("a renamed Delivered box receives only the rows assigned to it", () => {
+  const phoneNumber = "919876543210";
+  const entries = buildReportCategoryEntries([
+    { rowNumber: 1, phoneNumber, initialTab: "all", status: "queued", billingAction: "keep" },
+  ], [{ key: "delivered", label: "Under review" }], {
+    delivered: { phoneNumbers: [], status: "failed", billing: "refund" },
+  }, { duplicateKey: null, deliveredKey: null });
+  assert.equal(entries[0].tabKey, "all");
+  assert.equal(entries[0].status, "queued");
+  assert.equal(entries[0].billingAction, "keep");
 });

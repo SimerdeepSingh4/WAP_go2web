@@ -177,3 +177,14 @@ Use a body-only template with eight positional parameters in this order:
 > Recharge review: {{1}} from {{2}} for quote #{{3}}. Requested: {{4}} {{5}} credits. Amount: INR {{6}}. Payment reference: {{7}}. Review in your panel: {{8}}.
 
 The message provides the quoted amount and buyer-supplied reference. The reviewer checks the uploaded proof and confirms payment in the panel.
+
+## Report storage
+
+Campaign deletion removes spreadsheet chunks in the same MongoDB transaction and preserves credit ledger records. To check for chunks left by earlier deletions, run the following from `backend` with the intended database configured.
+
+- Run `npm run reports:clean-orphans` for a read-only count.
+- Run `npm run reports:clean-orphans -- --apply` to remove verified orphan chunks in batches of 100.
+
+Set `REPORT_ARCHIVE_ENABLED=true` once all backend instances can read archived reports. With Cloudinary enabled, the worker checks hourly for completed or failed campaigns and published or closed filtering requests that were published and last updated at least 90 days ago.
+
+The worker moves report rows to authenticated Cloudinary assets under `report_archives_private`. It verifies a signed read and a checksum before replacing MongoDB rows with an archive reference. Campaign Excel downloads and filtering results use their existing endpoints. Report summaries and credit references stay in MongoDB. Keep archived assets available in the configured Cloudinary account so existing report links continue to work.

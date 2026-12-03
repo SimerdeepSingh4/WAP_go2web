@@ -4,12 +4,42 @@ export const REPORT_DELIVERY_STATUSES = Object.freeze(["delivered", "sent", "con
 export const REPORT_REASON_STATUSES = Object.freeze(["sent", "failed", "congestion"]);
 export const MAX_REPORT_REASON_LENGTH = 160;
 
+export const DEFAULT_REPORT_CATEGORY_LABELS = Object.freeze({
+  delivered: "Delivered / Valid Numbers",
+  duplicate: "Duplicate Numbers",
+  wrong: "Wrong Numbers",
+  non_whatsapp: "Not on WhatsApp Numbers",
+});
+
+const reportCategoryAliases = new Map([
+  ["delivered", "delivered"], ["delivered / valid", "delivered"], ["delivered / valid numbers", "delivered"],
+  ["duplicate", "duplicate"], ["duplicates", "duplicate"], ["duplicate number", "duplicate"], ["duplicate numbers", "duplicate"],
+  ["wrong number", "wrong"], ["wrong numbers", "wrong"],
+  ["not on whatsapp", "non_whatsapp"], ["not on whatsapp numbers", "non_whatsapp"],
+]);
+
+export function reportCategoryRole(name) {
+  return reportCategoryAliases.get(String(name ?? "").trim().toLowerCase().replace(/\s*\/\s*/g, " / ").replace(/\s+/g, " "));
+}
+
+export function reportCategoryRoles(customTabs, labels) {
+  const builtIns = Object.entries(DEFAULT_REPORT_CATEGORY_LABELS).map(([key, label]) => ({ key, label }));
+  const roles = {};
+  for (const tab of [...builtIns, ...(Array.isArray(customTabs) ? customTabs : [])]) {
+    if (typeof tab?.key !== "string") continue;
+    const label = labels?.[tab.key] ?? tab.label;
+    const role = reportCategoryRole(label);
+    if (role && !roles[role]) roles[role] = { key: tab.key, label };
+  }
+  return roles;
+}
+
 const EXCEL_ROW_COLUMN_ID = "row:number";
 
 export const BASE_COLUMNS = [
   { id: "phoneNumber", label: "Recipient Number", letter: "A", field: "phoneNumber", width: 190 },
   { id: "status", label: "Delivery Status", letter: "B", field: "status", width: 150 },
-  { id: "category", label: "Delivery Reason", letter: "C", field: "category", width: 170 },
+  { id: "category", label: "Failure Reason", letter: "C", field: "category", width: 170 },
   { id: "billingAction", label: "Credit Status", letter: "D", field: "billingAction", width: 150 },
   { id: "notes", label: "Notes", letter: "E", field: "notes", width: 220 },
 ];
@@ -116,7 +146,7 @@ export function normalizeExcelColumns(layout, columns) {
     if (!labels.has(id) && !isTextColumn) continue;
 
     const savedLabel = String(item.label ?? "").trim().slice(0, 80);
-    const label = (id === "category" && savedLabel === "Failure Reason" ? "" : savedLabel) || labels.get(id);
+    const label = (id === "category" && savedLabel === "Delivery Reason" ? "" : savedLabel) || labels.get(id);
     if (!label) throw new Error("Enter a header for each custom Excel column.");
     const column = { id, label, hidden: item.hidden === true };
     if (isTextColumn) column.text = String(item.text ?? "").slice(0, 2000);
@@ -336,6 +366,7 @@ export function createSheetEvaluator(rows, columns) {
 
 export function normalizeDuplicateRows(entries, duplicateDefaults = {}) {
   const phone = (row) => String(row.phoneNumber || "").replace(/\D/g, "");
+  const { tabKey: duplicateKey = "duplicate", firstTabKey = "delivered" } = duplicateDefaults;
   const duplicateStatus = REPORT_DELIVERY_STATUSES.includes(duplicateDefaults.status) ? duplicateDefaults.status : undefined;
   const duplicateBilling = duplicateDefaults.billingAction === "keep" || duplicateDefaults.billingAction === "refund" ? duplicateDefaults.billingAction : "refund";
   const duplicateCategory = duplicateDefaults.category || "Duplicate number";
@@ -349,22 +380,31 @@ export function normalizeDuplicateRows(entries, duplicateDefaults = {}) {
     const previous = firstRows.get(key);
     if (previous === undefined) {
       firstRows.set(key, row.rowNumber);
-      if (row.tabKey === "duplicate" || row.classification === "duplicate") {
-        updates.set(row, { ...row, tabKey: "delivered", classification: "delivered", category: "Delivered", status: "delivered", billingAction: "keep", isDuplicate: false, notes: String(row.notes || "").replace(/Already listed in row \d+\./g, "").trim() });
+      if (duplicateKey && (row.tabKey === duplicateKey || row.classification === duplicateKey)) {
+        updates.set(row, { ...row, tabKey: firstTabKey ?? "all", classification: firstTabKey ?? "all", category: firstTabKey ? "Delivered" : "All", status: "delivered", billingAction: "keep", isDuplicate: false, notes: String(row.notes || "").replace(/Already listed in row \d+\./g, "").trim() });
       }
       continue;
     }
     const note = `Already listed in row ${previous}.`;
     const existingNotes = String(row.notes || "").replace(/Already listed in row \d+\./g, "").trim();
     const notes = existingNotes ? `${existingNotes}\n${note}` : note;
-    if (row.duplicateCategoryOverride === true && row.tabKey && row.tabKey !== "duplicate") {
+    if (duplicateKey === null || (row.duplicateCategoryOverride === true && row.tabKey && row.tabKey !== duplicateKey)) {
       updates.set(row, { ...row, isDuplicate: true, notes });
       continue;
     }
-    const savedStatus = row.tabKey === "duplicate" && REPORT_DELIVERY_STATUSES.includes(row.status) ? row.status : "failed";
-    updates.set(row, { ...row, tabKey: "duplicate", classification: "duplicate", category: duplicateCategory, status: duplicateStatus ?? savedStatus, billingAction: duplicateBilling, isDuplicate: true, notes });
+    const savedStatus = row.tabKey === duplicateKey && REPORT_DELIVERY_STATUSES.includes(row.status) ? row.status : "failed";
+    updates.set(row, { ...row, tabKey: duplicateKey, classification: duplicateKey, category: duplicateCategory, status: duplicateStatus ?? savedStatus, billingAction: duplicateBilling, isDuplicate: true, notes });
   }
   return entries.map((row) => updates.get(row) || row);
+}
+
+export function normalizeCampaignReportDuplicates(entries, campaign) {
+  const { duplicate, delivered } = reportCategoryRoles(campaign.customRecipientTabs, campaign.recipientCategoryLabels);
+  return normalizeDuplicateRows(entries, {
+    tabKey: duplicate?.key ?? null,
+    firstTabKey: delivered?.key ?? null,
+    category: duplicate?.label === DEFAULT_REPORT_CATEGORY_LABELS.duplicate ? undefined : duplicate?.label,
+  });
 }
 
 export function maskReportPhoneNumber(value) {
