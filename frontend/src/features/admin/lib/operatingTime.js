@@ -1,3 +1,5 @@
+export { validateOperatingWindow } from "../../../../../shared/campaignSendingHours.js";
+
 const pad = (value) => String(value).padStart(2, "0");
 
 // The API-facing draft remains 24-hour HH:mm; only the picker uses AM/PM.
@@ -13,10 +15,4 @@ export function wheelValueToTime({ hour, minute, period }) {
 export function formatOperatingTime(time) {
   const value = timeToWheelValue(time);
   return `${value.hour}:${value.minute} ${value.period.toUpperCase()}`;
-}
-
-export function validateOperatingWindow(start, end) {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(start) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(end)) return "Select a valid start and end time.";
-  if (end <= start) return "End time must be after start time within the same day.";
-  return "";
 }

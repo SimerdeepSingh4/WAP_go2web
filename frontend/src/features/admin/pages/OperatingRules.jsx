@@ -19,6 +19,7 @@ import { dateTime } from "../../../lib/format";
 import { CampaignMediaSettings } from "../components/MediaUploadLimits";
 import CreditsAccessSettings from "../components/CreditsAccessSettings";
 import { usePlatformSettings, useUpdatePlatformSettings } from "../hooks/usePlatformSettings";
+import { ACCOUNT_EXPIRY_LIMITS, isAccountExpiryValue } from "../../../../../shared/accountExpiry.js";
 import "./operating-rules.css";
 
 const STORAGE_KEY = "admin_platform_settings";
@@ -123,7 +124,6 @@ function validateSettings(settings) {
   }
   if (!integer(settings.maxAllowedDevices, 1, 5)) errors.maxAllowedDevices = "Choose between 1 and 5 devices.";
   if (!integer(settings.lowBalanceThreshold, 0)) errors.lowBalanceThreshold = "Enter a whole number of 0 or more.";
-  if (settings.accountExpiryUnit !== "never" && (settings.accountExpiryValue === "" || !Number.isFinite(Number(settings.accountExpiryValue)) || Number(settings.accountExpiryValue) < 0)) errors.accountExpiryValue = "Enter a valid expiry of 0 or more, or choose Never.";
   return errors;
 }
 
@@ -134,6 +134,10 @@ export default function OperatingRules() {
   const platformSettingsQuery = usePlatformSettings();
   const savedSettings = { ...localSettings, ...platformSettingsQuery.data?.settings };
   delete savedSettings.defaultRatePerMsg;
+  if (savedSettings.accountExpiryValue === 0 || savedSettings.accountExpiryUnit === "never") {
+    savedSettings.accountExpiryValue = 0;
+    savedSettings.accountExpiryUnit = "never";
+  }
   const draftSettings = draft ?? {};
   const settings = { ...savedSettings, ...draftSettings };
   const [activeTab, setActiveTab] = useState("campaigns");
@@ -144,7 +148,13 @@ export default function OperatingRules() {
   const [confirmLogout, setConfirmLogout] = useState(false);
   const [saveNotice, setSaveNotice] = useState("");
   const dirty = Object.entries(draftSettings).some(([key, value]) => value !== savedSettings[key]);
+  const expiryChanged = settings.accountExpiryValue !== savedSettings.accountExpiryValue || settings.accountExpiryUnit !== savedSettings.accountExpiryUnit;
+  const { accountExpiryValue, accountExpiryUnit } = settings;
+  const expiryError = accountExpiryUnit !== "never" && (accountExpiryValue === 0 || !isAccountExpiryValue(accountExpiryValue, accountExpiryUnit))
+    ? `Enter a whole number from 1 to ${ACCOUNT_EXPIRY_LIMITS[accountExpiryUnit]?.toLocaleString()}.`
+    : "";
   const validation = validateSettings(settings);
+  if (expiryChanged && expiryError) validation.accountExpiryValue = expiryError;
   const errors = showErrors ? validation : {};
   const sendingError = validation.sendingWindow;
   const updateSetting = (key, value) => { setSettings((previous) => ({ ...previous, [key]: value })); setSaveNotice(""); };
@@ -188,8 +198,12 @@ export default function OperatingRules() {
       return;
     }
     const changes = Object.fromEntries(Object.entries(draftSettings).filter(([key, value]) => value !== savedSettings[key]));
-    for (const key of ["dailyCampaignLimit", "maxAllowedDevices", "lowBalanceThreshold", "accountExpiryValue"]) {
+    for (const key of ["dailyCampaignLimit", "maxAllowedDevices", "lowBalanceThreshold"]) {
       if (Object.hasOwn(changes, key)) changes[key] = Number(changes[key]);
+    }
+    if (expiryChanged) {
+      changes.accountExpiryUnit = accountExpiryUnit;
+      changes.accountExpiryValue = accountExpiryValue;
     }
     try {
       const result = await updatePlatformMutation.mutateAsync(changes);
@@ -249,7 +263,7 @@ export default function OperatingRules() {
           <form aria-label="Platform settings" className="admin-settings-form" noValidate onSubmit={handleSave}>
 
             {activeTab === "campaigns" && (
-              <SettingsCard title="Submission limits and sending hours" description="Applies to users and resellers across the platform." icon={SlidersHorizontal}>
+              <SettingsCard title="Submission limits and sending hours" description="Sending hours use India Standard Time (IST)." icon={SlidersHorizontal}>
                 <div className="portal-settings-columns admin-settings-fields">
                   <NumberField id="daily-limit" label="Daily campaigns per account" hint="Maximum campaigns an account can create per calendar day." min={1} max={500} step={1} value={settings.dailyCampaignLimit} onChange={(value) => updateSetting("dailyCampaignLimit", value)} error={errors.dailyCampaignLimit} />
                   <div className="portal-field">
@@ -260,7 +274,7 @@ export default function OperatingRules() {
                     {sendingError && <p role="alert" className="portal-field-error">{sendingError}</p>}
                     <ChoiceGroup legend="Outside sending hours" name="sending-behavior" value={settings.outOfWindowBehavior} onChange={(value) => updateSetting("outOfWindowBehavior", value)} choices={[
                       { value: "queue", label: "Hold until the next window", description: "Keep the campaign pending until sending hours begin." },
-                      { value: "reject", label: "Ask users to try later", description: "Prevent submissions outside the sending window." },
+                      { value: "reject", label: "Ask users to try later", description: "Reject campaigns with a send time outside the window." },
                     ]} />
                   </div>
                 </div>
@@ -317,7 +331,8 @@ export default function OperatingRules() {
             </div>}
 
             {activeTab === "billing" && (
-              <CreditsAccessSettings settings={settings} errors={errors} updateSetting={updateSetting} changeExpiry={changeExpiry} />
+              <CreditsAccessSettings key={resetKey} settings={settings} errors={errors} updateSetting={updateSetting} changeExpiry={changeExpiry}
+                expiryError={showErrors || accountExpiryValue !== "" ? expiryError : ""} />
             )}
 
             <div className="portal-savebar">

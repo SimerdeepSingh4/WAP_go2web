@@ -69,6 +69,8 @@ campaignRouter.post(
     blockInPreviewMode("Campaign cancellation"),
     retryCreditController(cancelScheduledCampaign, { walletIds: campaignWallets })
 );
+campaignRouter.patch("/:id/schedule", blockInPreviewMode("Campaign scheduling"), rescheduleCampaign);
+campaignRouter.post("/:id/launch-now", blockInPreviewMode("Campaign launch"), launchCampaignNow);
 
 // STRICTLY Super Admin ONLY: Recipient management, permanent row numbers, filter & custom tabs
 campaignRouter.put(

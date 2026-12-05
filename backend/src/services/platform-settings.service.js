@@ -16,8 +16,10 @@ export const DEFAULT_PLATFORM_SETTINGS = {
     deviceEvictionStrategy: "fifo",
 };
 
-export async function getPlatformSettingsDoc() {
-    const doc = await platformSettings.findById("platform").lean();
+export async function getPlatformSettingsDoc(session) {
+    const query = platformSettings.findById("platform");
+    if (session) query.session(session);
+    const doc = await query.lean();
     if (!doc) return { ...DEFAULT_PLATFORM_SETTINGS };
     return {
         dailyCampaignLimit: doc.dailyCampaignLimit ?? DEFAULT_PLATFORM_SETTINGS.dailyCampaignLimit,

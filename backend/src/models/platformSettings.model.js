@@ -1,4 +1,5 @@
 import mongoose from "mongoose";
+import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
 import { DEFAULT_MEDIA_UPLOAD_LIMITS, MAX_MEDIA_UPLOAD_MB } from "../../../shared/mediaUploadLimits.js";
 
 const schema = new mongoose.Schema({
@@ -12,7 +13,11 @@ const schema = new mongoose.Schema({
         min: 1,
         max: 1000,
     },
-    campaignButtonRatePaisa: { type: Number, default: null, min: 1, validate: Number.isSafeInteger },
+    campaignButtonRatePaisa: {
+        type: Number,
+        default: null,
+        validate: value => value === null || isButtonRatePaisa(value),
+    },
     defaultRatePerMsg: {
         type: Number,
         default: 1,

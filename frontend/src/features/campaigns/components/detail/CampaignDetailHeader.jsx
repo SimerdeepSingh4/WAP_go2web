@@ -183,11 +183,11 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
       const res = await api.patch(`/campaigns/${id}/schedule`, { scheduledTime });
       return res.data;
     },
-    onSuccess: () => {
+    onSuccess: ({ data }) => {
       setEditScheduleOpen(false);
       toast.add({
         title: "Schedule updated",
-        description: "Campaign dispatch timer has been updated.",
+        description: `Scheduled for ${dateTime(data.scheduledTime)} IST.`,
         type: "success",
       });
       invalidateAll();
@@ -249,7 +249,7 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
         {
           value: "ongoing",
           label: "Launch Now",
-          description: "Bypass schedule and start dispatch immediately",
+          description: "Start now during sending hours",
           dot: "bg-blue-500",
         },
         {
@@ -266,7 +266,7 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
         {
           value: "ongoing",
           label: "Launch Now",
-          description: "Trigger dispatch immediately",
+          description: "Start now during sending hours",
           dot: "bg-blue-500",
         },
         {

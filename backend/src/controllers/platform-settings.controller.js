@@ -5,6 +5,8 @@ import {
 } from "../services/platform-settings.service.js";
 import { notifyRole } from "../services/socket.service.js";
 import { isButtonRatePaisa } from "../../../shared/campaignCreditPricing.js";
+import { ACCOUNT_EXPIRY_LIMITS, isAccountExpiryValue } from "../../../shared/accountExpiry.js";
+import { validateOperatingWindow } from "../../../shared/campaignSendingHours.js";
 
 export async function getPlatformSettings(req, res) {
     try {
@@ -84,25 +86,25 @@ export async function updatePlatformSettings(req, res) {
             updates.lowBalanceThreshold = parsed;
         }
 
-        if (accountExpiryUnit !== undefined) {
-            if (!["years", "months", "days", "never"].includes(accountExpiryUnit)) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Choose a valid expiry unit.",
-                });
-            }
-            updates.accountExpiryUnit = accountExpiryUnit;
+        if (accountExpiryUnit !== undefined && ![...Object.keys(ACCOUNT_EXPIRY_LIMITS), "never"].includes(accountExpiryUnit)) {
+            return res.status(400).json({ success: false, message: "Choose a valid expiry unit." });
         }
 
-        if (accountExpiryValue !== undefined) {
-            const parsed = Number(accountExpiryValue);
-            if (!Number.isFinite(parsed) || parsed < 0) {
-                return res.status(400).json({
-                    success: false,
-                    message: "Default account expiry must be 0 or more.",
-                });
+        if (accountExpiryValue !== undefined || accountExpiryUnit !== undefined) {
+            const current = accountExpiryUnit === undefined || (accountExpiryValue === undefined && accountExpiryUnit !== "never")
+                ? await getPlatformSettingsDoc()
+                : null;
+            const unit = accountExpiryUnit ?? current.accountExpiryUnit;
+            const fallbackValue = unit === "never" ? 0 : current?.accountExpiryValue;
+            const rawValue = accountExpiryValue === undefined ? fallbackValue : accountExpiryValue;
+            const value = typeof rawValue === "string" && /^\d+$/.test(rawValue.trim()) ? Number(rawValue) : rawValue;
+            if (!isAccountExpiryValue(value, unit)) {
+                const max = ACCOUNT_EXPIRY_LIMITS[unit] ?? ACCOUNT_EXPIRY_LIMITS.days;
+                const range = unit === "never" ? `0 and ${max}` : `0 and ${max} ${unit}`;
+                return res.status(400).json({ success: false, message: `Default account expiry must be a whole number between ${range}.` });
             }
-            updates.accountExpiryValue = parsed;
+            updates.accountExpiryUnit = unit;
+            updates.accountExpiryValue = value;
         }
 
         if (maxAllowedDevices !== undefined) {
@@ -124,9 +126,21 @@ export async function updatePlatformSettings(req, res) {
             updates.strictOverdraftProtection = strictOverdraftProtection;
         }
 
-        if (typeof startTime === "string") updates.startTime = startTime;
-        if (typeof endTime === "string") updates.endTime = endTime;
-        if (typeof outOfWindowBehavior === "string") updates.outOfWindowBehavior = outOfWindowBehavior;
+        if (startTime !== undefined || endTime !== undefined) {
+            const current = startTime === undefined || endTime === undefined ? await getPlatformSettingsDoc() : null;
+            const start = startTime === undefined ? current.startTime : startTime;
+            const end = endTime === undefined ? current.endTime : endTime;
+            const message = validateOperatingWindow(start, end);
+            if (message) return res.status(400).json({ success: false, message });
+            updates.startTime = start;
+            updates.endTime = end;
+        }
+        if (outOfWindowBehavior !== undefined) {
+            if (!["queue", "reject"].includes(outOfWindowBehavior)) {
+                return res.status(400).json({ success: false, message: "Choose how to handle campaigns outside sending hours." });
+            }
+            updates.outOfWindowBehavior = outOfWindowBehavior;
+        }
         if (typeof deviceEvictionStrategy === "string") updates.deviceEvictionStrategy = deviceEvictionStrategy;
 
         updates.updatedBy = req.user._id;
@@ -149,6 +163,7 @@ export async function updatePlatformSettings(req, res) {
             settings: doc,
         });
     } catch (error) {
+        console.error("Could not save platform settings:", error);
         return res.status(500).json({ success: false, message: "Could not save platform settings." });
     }
 }

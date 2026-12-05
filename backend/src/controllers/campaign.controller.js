@@ -31,6 +31,7 @@ import { uploadCampaignMedia } from "../helpers/campaign-upload.js";
 import { campaignMediaCount, MAX_CAMPAIGN_MEDIA, normalizeCampaignAttachments, SINGLE_MEDIA_MESSAGE } from "../../../shared/campaignMedia.js";
 import { campaignRecipientError, campaignRecipientLines } from "../../../shared/campaignRecipients.js";
 import { getEffectiveDailyCampaignLimit } from "../services/platform-settings.service.js";
+import { parseFutureCampaignTime, resolveCampaignSendingTime } from "../services/campaign-scheduling.service.js";
 import { getActivePurchaseRate, getEffectiveButtonCampaignRatePaisa, resolveSellerForBuyer } from "./credit-rate.controller.js";
 import { campaignCreditsForRefunds, campaignCreditsForRows } from "../../../shared/campaignCreditPricing.js";
 import { messageTextFromHtml } from "../helpers/message.helper.js";
@@ -650,7 +651,7 @@ export const createCampaign = async (req, res) => {
             templateId,
             messageBody,
             recipients: rawInputRecipients,
-            schedule,
+            schedule = "now",
             scheduledTime,
             thumbnail,
             attachments: rawAttachments,
@@ -800,6 +801,12 @@ export const createCampaign = async (req, res) => {
                 invalidEntries: invalidEntries.slice(0, 10),
             });
         }
+
+        if (!["now", "later"].includes(schedule)) throw reportError("Choose whether to send now or schedule for later.", 400);
+        const now = new Date();
+        const requestedTime = schedule === "later" ? parseFutureCampaignTime(scheduledTime, now) : now;
+        const sendTime = await resolveCampaignSendingTime(requestedTime, { session: mongoSession });
+        const effectiveSchedule = sendTime > now ? "later" : "now";
 
         const totalRecipients = recipients.length;
         let buttonPricing;
@@ -1000,10 +1007,8 @@ export const createCampaign = async (req, res) => {
             }
         }
 
-        const resolvedStatus =
-            req.user.role === "Super Admin" && status
-                ? status
-                : "pending";
+        let resolvedStatus = req.user.role === "Super Admin" && status ? status : "pending";
+        if (resolvedStatus === "ongoing" && effectiveSchedule === "later") resolvedStatus = "scheduled";
 
         const createdCampaigns = await campaignModel.create(
             [
@@ -1030,8 +1035,8 @@ export const createCampaign = async (req, res) => {
                         invalidList,
                         duplicatesList, // Full preserved list of duplicate numbers
                     },
-                    schedule: schedule || "now",
-                    scheduledTime: scheduledTime || null,
+                    schedule: effectiveSchedule,
+                    scheduledTime: effectiveSchedule === "later" ? sendTime : null,
                     images: (images || []).map((img) => (typeof img === "string" ? { url: img } : img)),
                     audio: (audio || []).map((aud) => (typeof aud === "string" ? { url: aud } : aud)),
                     video: (video || []).map((vid) => (typeof vid === "string" ? { url: vid } : vid)),
@@ -1046,14 +1051,20 @@ export const createCampaign = async (req, res) => {
                     campaignCreditCharge,
                     messageType: resolvedMessageType,
                     status: resolvedStatus,
-                    campaignStartDate: resolvedStatus === "ongoing" ? new Date() : null,
+                    campaignStartDate: resolvedStatus === "ongoing" ? now : null,
                 },
             ],
             { session: mongoSession }
         );
 
         const newCampaign = createdCampaigns[0];
-        await saveCreditReceipt(req, mongoSession, 201, { success: true, message: "Campaign created successfully.", data: newCampaign, creditDeduction });
+        const response = {
+            message: "Campaign submitted.",
+            success: true,
+            data: newCampaign,
+            creditDeduction,
+        };
+        await saveCreditReceipt(req, mongoSession, 201, response);
         await mongoSession.commitTransaction();
         campaignCommitted = true;
         await mongoSession.endSession();
@@ -1091,20 +1102,8 @@ export const createCampaign = async (req, res) => {
             });
         }
 
-        let notice = "";
-        if (duplicateOccurrences > 0 && invalidCount > 0) {
-            notice = ` (${duplicateOccurrences} duplicates removed, ${invalidCount} invalid numbers rejected: ${invalidList.slice(0, 5).join(", ")}${invalidList.length > 5 ? "..." : ""})`;
-        } else if (duplicateOccurrences > 0) {
-            notice = ` (${duplicateOccurrences} duplicate numbers removed)`;
-        } else if (invalidCount > 0) {
-            notice = ` (${invalidCount} invalid numbers rejected: ${invalidList.slice(0, 5).join(", ")}${invalidList.length > 5 ? "..." : ""})`;
-        }
-
         return res.status(201).json({
-            message: `Campaign created successfully!${notice}`,
-            success: true,
-            data: newCampaign,
-            creditDeduction,
+            ...response,
             duplicateStats: {
                 totalSubmitted: recipients.length,
                 uniqueRecipients: sanitizedRecipients.length,
@@ -1130,6 +1129,7 @@ export const createCampaign = async (req, res) => {
         return res.status(error.statusCode || 500).json({
             message: error.message || "Internal server error",
             ...creditErrorDetails(error, req),
+            ...(error.sendingHours && { sendingHours: error.sendingHours }),
             success: false,
         });
     }
@@ -1473,12 +1473,22 @@ export const updateCampaignStatus = async (req, res) => {
                 validateCampaignBillingStatus(campaign, status);
                 previousStatus = campaign.status;
                 if (previousStatus === status) return;
+                const now = new Date();
+                if (status === "ongoing") {
+                    await resolveCampaignSendingTime(now, { session, starting: true });
+                }
+                if (status === "scheduled") {
+                    if (!campaign.scheduledTime) throw reportError("Set a campaign send time before approving the schedule.", 400);
+                    const requestedTime = campaign.scheduledTime > now ? campaign.scheduledTime : now;
+                    campaign.scheduledTime = await resolveCampaignSendingTime(requestedTime, { session });
+                    campaign.schedule = "later";
+                }
                 if (["completed", "sent", "failed"].includes(previousStatus)) campaign.manualStatusOverride = true;
                 if (!["completed", "sent", "failed"].includes(status)) campaign.publicStatus = status;
                 else campaign.publicStatus = campaignPublicStatus(campaign);
                 campaign.status = status;
                 campaign.campaignEndDate = ["completed", "stopped", "failed"].includes(status) ? new Date() : null;
-                if (status === "ongoing" && !campaign.campaignStartDate) campaign.campaignStartDate = new Date();
+                if (status === "ongoing" && !campaign.campaignStartDate) campaign.campaignStartDate = now;
 
                 // Draft status decisions do not settle credits. Refunds are posted
                 // atomically with final report publication or workflow settlement.
@@ -1513,6 +1523,7 @@ export const updateCampaignStatus = async (req, res) => {
                 campaignTitle: campaign.campaignTitle,
                 previousStatus,
                 status: campaign.status,
+                scheduledTime: campaign.scheduledTime,
                 updatedAt: campaign.updatedAt,
             },
         });
@@ -1613,6 +1624,9 @@ export const updateCampaignMetrics = async (req, res) => {
                 "failed",
             ];
             if (allowedStatuses.includes(status)) {
+                if (status === "ongoing" && campaign.status !== status) {
+                    await resolveCampaignSendingTime(new Date(), { session: mongoSession, starting: true });
+                }
                 campaign.status = status;
                 if (status === "completed" || status === "sent" || status === "stopped" || status === "failed") {
                     campaign.campaignEndDate = new Date();
@@ -2460,14 +2474,6 @@ export const rescheduleCampaign = async (req, res) => {
     try {
         const { id } = req.params;
         const { scheduledTime } = req.body;
-        if (!scheduledTime) {
-            return res.status(400).json({ success: false, message: "Please provide a valid scheduledTime." });
-        }
-
-        const newDate = new Date(scheduledTime);
-        if (Number.isNaN(newDate.getTime()) || newDate.getTime() <= Date.now()) {
-            return res.status(400).json({ success: false, message: "Scheduled time must be in the future." });
-        }
 
         const campaign = await campaignModel.findById(id);
         if (!campaign) return res.status(404).json({ success: false, message: "Campaign not found." });
@@ -2484,15 +2490,20 @@ export const rescheduleCampaign = async (req, res) => {
             return res.status(400).json({ success: false, message: `Only pending or scheduled campaigns can be rescheduled. Current status is "${campaign.status}".` });
         }
 
-        campaign.schedule = "later";
-        campaign.scheduledTime = newDate;
-        await campaign.save();
+        const requestedTime = parseFutureCampaignTime(scheduledTime, new Date());
+        const sendTime = await resolveCampaignSendingTime(requestedTime);
+        const updated = await campaignModel.findOneAndUpdate(
+            { _id: campaign._id, status: campaign.status },
+            { $set: { schedule: "later", scheduledTime: sendTime } },
+            { returnDocument: "after", runValidators: true }
+        );
+        if (!updated) throw reportError("Campaign status changed. Refresh before editing the schedule.", 409);
 
         const updateData = {
             campaignId: campaign._id,
             campaignTitle: campaign.campaignTitle,
-            status: campaign.status,
-            scheduledTime: campaign.scheduledTime,
+            status: updated.status,
+            scheduledTime: updated.scheduledTime,
         };
         notifyUser(campaign.userId, "CAMPAIGN_UPDATED", updateData);
         notifyRole("Super Admin", "CAMPAIGN_UPDATED", updateData);
@@ -2502,13 +2513,13 @@ export const rescheduleCampaign = async (req, res) => {
             message: "Campaign schedule updated successfully.",
             data: {
                 id: campaign._id,
-                scheduledTime: campaign.scheduledTime,
-                status: campaign.status,
+                scheduledTime: updated.scheduledTime,
+                status: updated.status,
             },
         });
     } catch (error) {
         console.error("Reschedule campaign error:", error);
-        return res.status(500).json({ success: false, message: error.message || "Failed to reschedule campaign." , ...creditErrorDetails(error, req) });
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message || "Failed to reschedule campaign.", ...creditErrorDetails(error, req) });
     }
 };
 
@@ -2534,18 +2545,23 @@ export const launchCampaignNow = async (req, res) => {
             return res.status(403).json({ success: false, message: "Campaign is awaiting admin approval before it can be launched." });
         }
 
-        campaign.status = "ongoing";
-        campaign.publicStatus = "ongoing";
-        campaign.schedule = "now";
-        campaign.scheduledTime = null;
-        campaign.campaignStartDate = new Date();
-        await campaign.save();
+        const now = new Date();
+        await resolveCampaignSendingTime(now, { starting: true });
+        if (!isSuperAdmin && campaign.scheduledTime > now) {
+            throw reportError("This campaign can be launched at its approved send time.", 409);
+        }
+        const updated = await campaignModel.findOneAndUpdate(
+            { _id: campaign._id, status: campaign.status, scheduledTime: campaign.scheduledTime ?? null },
+            { $set: { status: "ongoing", publicStatus: "ongoing", schedule: "now", scheduledTime: null, campaignStartDate: now } },
+            { returnDocument: "after", runValidators: true }
+        );
+        if (!updated) throw reportError("Campaign status or schedule changed. Refresh before launching.", 409);
 
         const updateData = {
             campaignId: campaign._id,
             campaignTitle: campaign.campaignTitle,
             status: "ongoing",
-            startDate: campaign.campaignStartDate,
+            startDate: updated.campaignStartDate,
         };
         notifyUser(campaign.userId, "CAMPAIGN_UPDATED", updateData);
         notifyRole("Super Admin", "CAMPAIGN_UPDATED", updateData);
@@ -2555,13 +2571,13 @@ export const launchCampaignNow = async (req, res) => {
             message: "Campaign launched successfully.",
             data: {
                 id: campaign._id,
-                status: campaign.status,
-                startDate: campaign.campaignStartDate,
+                status: updated.status,
+                startDate: updated.campaignStartDate,
             },
         });
     } catch (error) {
         console.error("Launch campaign now error:", error);
-        return res.status(500).json({ success: false, message: error.message || "Failed to launch campaign." , ...creditErrorDetails(error, req) });
+        return res.status(error.statusCode || 500).json({ success: false, message: error.message || "Failed to launch campaign.", ...creditErrorDetails(error, req) });
     }
 };
 

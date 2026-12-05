@@ -1,15 +1,16 @@
+import { useState } from "react";
 import { Link } from "react-router";
 import { ArrowRight, CalendarClock, Coins, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ACCOUNT_EXPIRY_LIMITS, isAccountExpiryValue } from "../../../../../shared/accountExpiry.js";
 
-const EXPIRY_UNITS = [["years", "Years"], ["months", "Months"], ["days", "Days"], ["never", "Never"]];
+const EXPIRY_UNITS = [["years", "Years"], ["months", "Months"], ["days", "Days"]];
 const EXPIRY_PRESETS = [
   { label: "6 months", value: 6, unit: "months" },
   { label: "1 year", value: 1, unit: "years" },
   { label: "2 years", value: 2, unit: "years" },
   { label: "3 years", value: 3, unit: "years" },
-  { label: "Never", value: 0, unit: "never" },
 ];
 
 function CreditSection({ id, title, icon: Icon, children }) {
@@ -36,9 +37,33 @@ function WalletSwitch({ id, label, description, checked, onChange }) {
   );
 }
 
-export default function CreditsAccessSettings({ settings, errors, updateSetting, changeExpiry }) {
+export default function CreditsAccessSettings({ settings, errors, updateSetting, changeExpiry, expiryError }) {
   const { accountExpiryValue, accountExpiryUnit, lowBalanceThreshold, autoRefundEnabled, strictOverdraftProtection } = settings;
   const neverExpires = accountExpiryUnit === "never";
+  const maxDuration = ACCOUNT_EXPIRY_LIMITS[accountExpiryUnit];
+  const [rejectedDuration, setRejectedDuration] = useState(false);
+  const durationError = rejectedDuration ? `Use up to ${maxDuration?.toLocaleString()} ${accountExpiryUnit}, in whole numbers.` : expiryError;
+
+  function selectExpiry(value, unit) {
+    setRejectedDuration(false);
+    changeExpiry(value, unit);
+  }
+
+  function editDuration(event) {
+    const text = event.target.value;
+    if (text.length > String(maxDuration).length || !/^\d*$/.test(text)) {
+      setRejectedDuration(true);
+      return;
+    }
+    selectExpiry(text === "" ? "" : Number(text), accountExpiryUnit);
+  }
+
+  function selectUnit(event) {
+    const unit = event.target.value;
+    const value = isAccountExpiryValue(accountExpiryValue, unit) ? accountExpiryValue : "";
+    selectExpiry(value, unit);
+  }
+
   return (
     <div className="admin-credit-settings">
       <CreditSection id="settings-credit-pricing" title="Pricing" icon={Coins}>
@@ -72,25 +97,47 @@ export default function CreditsAccessSettings({ settings, errors, updateSetting,
       </CreditSection>
 
       <CreditSection id="settings-account-expiry" title="Account expiry" icon={CalendarClock}>
-        <div className="admin-credit-setting">
+        <div className="admin-credit-expiry">
           <div className="admin-credit-copy">
-            <label className="portal-field-label" htmlFor="account-expiry-value">Default access period</label>
-            <p className="portal-field-hint" id="account-expiry-hint">Choose a duration, or set it to Never. A duration of 0 also keeps access open.</p>
-            {errors.accountExpiryValue && <p id="account-expiry-error" className="portal-field-error" role="alert">{errors.accountExpiryValue}</p>}
+            <span className="portal-field-label" id="account-expiry-mode-label">Default access period</span>
+            <p className="portal-field-hint" id="account-expiry-hint">Applies when a new account is created without an expiry date.</p>
           </div>
-          <div className="portal-field admin-credit-duration">
-            <Input id="account-expiry-value" type="number" min={0} step="any" disabled={neverExpires} value={neverExpires ? "" : accountExpiryValue ?? ""}
-              placeholder={neverExpires ? "No expiry" : "Duration"} aria-invalid={Boolean(errors.accountExpiryValue)} aria-describedby={`account-expiry-hint${errors.accountExpiryValue ? " account-expiry-error" : ""}`}
-              onChange={(event) => changeExpiry(event.target.value === "" ? "" : Number(event.target.value), accountExpiryUnit)} />
-            <select aria-label="Account expiry unit" value={accountExpiryUnit} onChange={(event) => changeExpiry(accountExpiryValue, event.target.value)}>
-              {EXPIRY_UNITS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-          </div>
-        </div>
-        <div className="admin-credit-presets" role="group" aria-label="Expiry presets">
-          {EXPIRY_PRESETS.map(({ label, value, unit }) => (
-            <button key={unit + value} type="button" aria-pressed={accountExpiryUnit === unit && (neverExpires || Number(accountExpiryValue) === value)} onClick={() => changeExpiry(value, unit)}>{label}</button>
-          ))}
+          <fieldset className="admin-credit-expiry-modes" aria-labelledby="account-expiry-mode-label" aria-describedby="account-expiry-hint">
+            <label>
+              <input type="radio" name="account-expiry-mode" checked={!neverExpires} onChange={() => selectExpiry("", "years")} />
+              Set a duration
+            </label>
+            <label>
+              <input type="radio" name="account-expiry-mode" checked={neverExpires} onChange={() => selectExpiry(0, "never")} />
+              Never expires
+            </label>
+          </fieldset>
+          {!neverExpires && (
+            <div className="admin-credit-expiry-duration">
+              <div className="portal-field">
+                <label htmlFor="account-expiry-value">Duration</label>
+                <div className="admin-credit-duration">
+                  <Input id="account-expiry-value" type="text" inputMode="numeric" value={accountExpiryValue ?? ""} placeholder="Enter a number"
+                    aria-invalid={Boolean(expiryError)} aria-describedby={durationError ? "account-expiry-error" : "account-expiry-range"}
+                    onChange={editDuration} />
+                  <select aria-label="Duration unit" value={accountExpiryUnit} onChange={selectUnit}>
+                    {EXPIRY_UNITS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </div>
+                {durationError
+                  ? <p id="account-expiry-error" className="portal-field-error" role="alert">{durationError}</p>
+                  : <p id="account-expiry-range" className="portal-field-hint">Up to {maxDuration?.toLocaleString()} {accountExpiryUnit}.</p>}
+              </div>
+              <div className="admin-credit-expiry-quick-picks">
+                <span className="portal-field-label" id="account-expiry-presets">Presets</span>
+                <div className="admin-credit-presets" role="group" aria-labelledby="account-expiry-presets">
+                  {EXPIRY_PRESETS.map(({ label, value, unit }) => (
+                    <button key={label} type="button" aria-pressed={accountExpiryUnit === unit && accountExpiryValue === value} onClick={() => selectExpiry(value, unit)}>{label}</button>
+                  ))}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       </CreditSection>
     </div>

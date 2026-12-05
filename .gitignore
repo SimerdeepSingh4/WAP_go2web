@@ -11,6 +11,14 @@ node_modules
 dist
 dist-ssr
 .qa
+
+# Local PowerPoint guides and generation cache
+/Promotion_Reseller_User_Guide.pptx
+/WAP Go2Web - Panel Training Guide.pptx
+/WAP Go2Web - Reseller and User Guide.pptx
+/~$*.pptx
+/package-lock.json
+
 payment_proofs_private/
 *.local
 /vulnerabilities.md

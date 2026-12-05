@@ -26,6 +26,7 @@ import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "../l
 import { MAX_CAMPAIGN_MEDIA, SINGLE_MEDIA_MESSAGE } from "../../../../../shared/campaignMedia.js";
 import { campaignLinkError, campaignNumberError, CTA_LABEL_LIMIT, DEFAULT_CALL_LABEL, DEFAULT_LINK_LABEL } from "../../../../../shared/campaignCta.js";
 import { formatDefaultCampaignTitle } from "../../../../../shared/campaignTitle.js";
+import { CAMPAIGN_OUTSIDE_SENDING_HOURS } from "../../../../../shared/campaignSendingHours.js";
 import "../components/create/create-campaign.css";
 
 function htmlToText(html) {
@@ -197,6 +198,25 @@ export default function CreateCampaignPage() {
   ];
 
   const isDirty = Boolean(customTitle !== null || campaignLink || campaignLinkName !== DEFAULT_LINK_LABEL || campaignNumber || campaignNumberName !== DEFAULT_CALL_LABEL || shareProfileDp || messageText || rawRecipients.trim() || totalMediaCount || scheduleType !== "now" || scheduledTime);
+  const campaignDraft = useMemo(() => ({
+    ctaLabelsVersion: 1,
+    campaignTitle,
+    campaignLink,
+    campaignLinkName,
+    campaignNumber,
+    campaignNumberName,
+    shareProfileDp,
+    messageBody,
+    rawRecipients,
+    recipientTracking: recipientTracking.tracking,
+    scheduleType,
+    scheduledTime,
+    media: {
+      image: media.image?.file || null,
+      video: media.video?.file || null,
+      pdf: media.pdf?.file || null,
+    },
+  }), [campaignTitle, campaignLink, campaignLinkName, campaignNumber, campaignNumberName, shareProfileDp, messageBody, rawRecipients, recipientTracking.tracking, scheduleType, scheduledTime, media]);
 
   useEffect(() => {
     if (!draftReady || !draftKey) return undefined;
@@ -206,28 +226,10 @@ export default function CreateCampaignPage() {
         removeCampaignDraft(draftKey).catch(() => {});
         return;
       }
-      writeCampaignDraft(draftKey, {
-        ctaLabelsVersion: 1,
-        campaignTitle,
-        campaignLink,
-        campaignLinkName,
-        campaignNumber,
-        campaignNumberName,
-        shareProfileDp,
-        messageBody,
-        rawRecipients,
-        recipientTracking: recipientTracking.tracking,
-        scheduleType,
-        scheduledTime,
-        media: {
-          image: media.image?.file || null,
-          video: media.video?.file || null,
-          pdf: media.pdf?.file || null,
-        },
-      }).catch(() => {});
+      writeCampaignDraft(draftKey, campaignDraft).catch(() => {});
     }, 300);
     return () => window.clearTimeout(draftSaveTimer.current);
-  }, [draftReady, draftKey, isDirty, campaignTitle, campaignLink, campaignLinkName, campaignNumber, campaignNumberName, shareProfileDp, messageBody, rawRecipients, recipientTracking.tracking, scheduleType, scheduledTime, media]);
+  }, [draftReady, draftKey, isDirty, campaignDraft]);
 
   // Warn before leaving with unsent work
   useEffect(() => {
@@ -327,14 +329,13 @@ export default function CreateCampaignPage() {
       });
       return res.data;
     },
-    onSuccess: (data) => {
+    onSuccess: () => {
       finished.current = true;
       window.clearTimeout(draftSaveTimer.current);
       if (draftKey) removeCampaignDraft(draftKey).catch(() => {});
       for (const key of ["campaigns", "reseller", "admin", "user", "myWalletBalance", "campaignDailyUsage"]) queryClient.invalidateQueries({ queryKey: [key] });
       toast.add({
         title: "Campaign submitted",
-        description: data.message || `Campaign '${campaignTitle}' has been submitted for review.`,
         type: "success",
       });
       navigate(parentCampaignsPath);
@@ -343,8 +344,16 @@ export default function CreateCampaignPage() {
       submitting.current = false;
     },
     onError: (err) => {
+      const code = err?.response?.data?.code;
+      if (code === CAMPAIGN_OUTSIDE_SENDING_HOURS) {
+        if (draftKey) {
+          window.clearTimeout(draftSaveTimer.current);
+          return writeCampaignDraft(draftKey, campaignDraft).catch(() => {});
+        }
+        return;
+      }
       const msg = err?.response?.data?.message || err?.message || "Unable to submit campaign. Please verify your inputs.";
-      if (err?.response?.data?.code === "CAMPAIGN_BUTTON_PRICING") {
+      if (code === "CAMPAIGN_BUTTON_PRICING") {
         queryClient.invalidateQueries({ queryKey: ["creditRates"] });
         setReviewPayload(null);
         setFormError(msg);

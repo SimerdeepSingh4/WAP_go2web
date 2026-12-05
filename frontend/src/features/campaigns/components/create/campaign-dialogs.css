@@ -14,6 +14,8 @@
 .campaign-review-dialog > .campaign-dialog-header { flex-shrink: 0; }
 .campaign-review-dialog .campaign-dialog-header [data-slot="dialog-title"] { font-size: 20px; }
 .campaign-review-dialog > * { min-width: 0; }
+.campaign-review-dialog.campaign-sending-hours-dialog { max-width: 420px; }
+.campaign-sending-hours-dialog .campaign-dialog-header { padding-right: 0; }
 .campaign-dialog-header { flex-direction: row; align-items: flex-start; gap: 12px; padding-right: 20px; }
 .campaign-dialog-header > div { min-width: 0; }
 .campaign-dialog-header [data-slot="dialog-title"] { margin-top: 3px; font-size: 17px; font-weight: 600; line-height: 1.4; letter-spacing: -0.35px; }

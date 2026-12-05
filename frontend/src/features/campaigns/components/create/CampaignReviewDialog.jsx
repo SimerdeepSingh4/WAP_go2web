@@ -3,7 +3,37 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { FormError } from "@/features/dashboard/components/shared";
 import { number, dateTime } from "@/lib/format";
 import { ClipboardCheck, Clock3, Image, Link2, Loader2, Paperclip, Phone, Send } from "lucide-react";
+import { CAMPAIGN_OUTSIDE_SENDING_HOURS } from "../../../../../../shared/campaignSendingHours.js";
 import "./campaign-dialogs.css";
+
+function SendingHoursNotice({ error, scheduleType, onClose }) {
+  const { startTime, endTime } = error.sendingHours ?? {};
+  const hours = startTime && endTime ? `${startTime} and ${endTime} IST` : "";
+  let instruction = error.message || "Please try again during campaign sending hours.";
+  if (hours) {
+    instruction = scheduleType === "later"
+      ? `Choose a send time between ${hours}, then try again.`
+      : `Please try again between ${hours}.`;
+  }
+
+  return (
+    <DialogContent className="campaign-review-dialog campaign-sending-hours-dialog" showCloseButton={false}>
+      <DialogHeader className="campaign-dialog-header">
+        <span className="campaign-dialog-icon" aria-hidden="true"><Clock3 /></span>
+        <div>
+          <DialogTitle>Outside campaign sending hours</DialogTitle>
+          <DialogDescription>
+            {instruction}
+            <span className="mt-2 block">Your campaign details will be here when you’re ready to try again.</span>
+          </DialogDescription>
+        </div>
+      </DialogHeader>
+      <div className="flex justify-end">
+        <Button type="button" className="min-h-10 w-full sm:w-auto" onClick={onClose}>Back to campaign</Button>
+      </div>
+    </DialogContent>
+  );
+}
 
 export default function CampaignReviewDialog({
   isOpen,
@@ -28,6 +58,7 @@ export default function CampaignReviewDialog({
   error,
   onSubmit,
 }) {
+  const submissionError = error?.response?.data;
   return (
     <Dialog
       open={isOpen}
@@ -35,7 +66,9 @@ export default function CampaignReviewDialog({
         if (!open && !isPending) onClose();
       }}
     >
-      <DialogContent className="campaign-review-dialog" showCloseButton={!isPending}>
+      {submissionError?.code === CAMPAIGN_OUTSIDE_SENDING_HOURS ? (
+        <SendingHoursNotice error={submissionError} scheduleType={scheduleType} onClose={onClose} />
+      ) : <DialogContent className="campaign-review-dialog" showCloseButton={!isPending}>
         <DialogHeader className="campaign-dialog-header">
           <span className="campaign-dialog-icon" aria-hidden="true"><ClipboardCheck /></span>
           <div><DialogTitle>Review campaign</DialogTitle>
@@ -84,7 +117,7 @@ export default function CampaignReviewDialog({
             </Button>
           </div>
         </div>
-      </DialogContent>
+      </DialogContent>}
     </Dialog>
   );
 }

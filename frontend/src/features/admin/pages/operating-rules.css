@@ -106,13 +106,9 @@
   line-height: 1.55;
 }
 
-.admin-credit-amount,
-.admin-credit-duration {
+.admin-credit-amount {
   width: 12rem;
   max-width: 100%;
-}
-
-.admin-credit-amount {
   display: flex;
   align-items: center;
   gap: 4px;
@@ -139,10 +135,71 @@
 }
 
 .admin-credit-amount > input:focus-visible { outline: none; box-shadow: none; }
-.admin-credit-duration { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); }
 .admin-credit-toggle { grid-template-columns: minmax(0, 1fr) auto; cursor: pointer; }
 .admin-credit-toggle .portal-toggle { justify-self: end; margin: 0; }
 .admin-credit-toggle .portal-toggle:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.admin-credit-expiry {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--muted) 45%, var(--card));
+}
+
+.admin-credit-expiry-modes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.admin-credit-expiry-modes label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 40px;
+  padding-inline: 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--foreground);
+  font-size: 0.8125rem;
+  cursor: pointer;
+}
+
+.admin-credit-expiry-modes label:has(input:checked) {
+  border-color: color-mix(in srgb, var(--primary) 40%, var(--border));
+  background: color-mix(in srgb, var(--primary) 9%, var(--card));
+}
+
+.admin-credit-expiry-modes input { margin: 0; accent-color: var(--primary); }
+.admin-credit-expiry-modes label:has(input:focus-visible) { outline: 2px solid var(--ring); outline-offset: 2px; }
+
+.admin-credit-expiry-duration {
+  display: grid;
+  align-items: start;
+  gap: 14px 20px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.admin-credit-duration {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 90px);
+  gap: 8px;
+  max-width: 16rem;
+}
+
+.admin-credit-expiry-quick-picks {
+  display: grid;
+  gap: 8px;
+}
 
 .admin-credit-presets {
   display: flex;
@@ -151,10 +208,11 @@
 }
 
 .admin-credit-presets button {
-  min-height: 34px;
+  min-height: 44px;
   padding-inline: 10px;
   border: 1px solid var(--border);
-  border-radius: 7px;
+  border-radius: 8px;
+  background: var(--card);
   color: var(--muted-foreground);
   font-size: 0.75rem;
   white-space: nowrap;
@@ -172,12 +230,12 @@
 
 @container portal (min-width: 37rem) {
   .admin-credit-setting { grid-template-columns: minmax(0, 1fr) auto; }
-  .admin-credit-presets { justify-content: flex-end; }
 }
 
 @container portal (min-width: 55rem) {
   .admin-credit-section { grid-template-columns: 12.5rem minmax(0, 1fr); gap: 24px; }
   .admin-credit-setting:first-child { padding-top: 0; }
+  .admin-credit-expiry-duration { grid-template-columns: minmax(12rem, 16rem) minmax(0, 1fr); }
 }
 
 .admin-settings .portal-savebar {
