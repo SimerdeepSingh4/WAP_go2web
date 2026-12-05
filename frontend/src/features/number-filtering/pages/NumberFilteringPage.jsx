@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Link, Navigate, useParams } from "react-router";
-import { ArrowLeft, ArrowRight, ArrowUpRight, ClipboardList, Plus } from "lucide-react";
+import { ArrowRight, ClipboardList, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { DataTable, FilterSelect, PageHeading, Pager, QueryState } from "@/features/dashboard/components/shared";
 import { useAuth } from "@/features/auth/hooks/useAuth";
@@ -33,12 +33,12 @@ function RequestList({ base, admin, canRequest }) {
       label: "Action",
       render: row => {
         const requestPath = `${base}/number-filtering/${row.id}`;
-        const destination = row.publishedAt ? `${requestPath}#published-results` : requestPath;
-        const label = row.publishedAt ? "View report" : admin && row.status !== "CLOSED" ? "Create report" : "View request";
+        const viewReport = !admin && row.publishedAt;
+        const destination = viewReport ? `${requestPath}#published-results` : requestPath;
         return (
-          <Button nativeButton={false} readOnlySafe={!admin || Boolean(row.publishedAt)} variant="outline" size="sm" render={<Link to={destination} />}>
-            {label}
-            {admin ? <ArrowUpRight aria-hidden="true" /> : <ArrowRight aria-hidden="true" />}
+          <Button nativeButton={false} readOnlySafe variant="outline" size="sm" render={<Link to={destination} />}>
+            {viewReport ? "View report" : "View request"}
+            <ArrowRight aria-hidden="true" />
           </Button>
         );
       },
@@ -105,12 +105,6 @@ export default function NumberFilteringPage({ base, create = false }) {
     if (!canRequest) return <Navigate to={`${base}/number-filtering`} replace />;
     return (
       <div className="number-filtering-workspace">
-        <PageHeading
-          inlineMobile
-          title="New filtering request"
-          description="Enter your numbers, then review the credit charge before submitting."
-          action={<Button nativeButton={false} variant="outline" render={<Link to={`${base}/number-filtering`} />}><ArrowLeft />All requests</Button>}
-        />
         <FilteringRequestForm base={base} />
       </div>
     );

@@ -116,6 +116,17 @@ export default function Breadcrumbs({ base }) {
     parentPath = `${base}/campaigns`;
     parentLabel = "Campaigns";
   }
+  else if (pathname.startsWith(`${base}/number-filtering/`) && /\/report\/create\/?$/.test(pathname)) {
+    const requestsPath = `${base}/number-filtering`;
+    const requestId = pathname.slice(requestsPath.length + 1).split("/")[0];
+    parentPath = `${requestsPath}/${requestId}`;
+    parentLabel = `FLT-${requestId.slice(-6).toUpperCase()}`;
+    items = [
+      { label: "Number Filtering", to: requestsPath },
+      { label: parentLabel, to: parentPath },
+      { label: "Report Editor", isCurrent: true },
+    ];
+  }
   // 6. Reconciliation with Account Selected: /admin/reconciliation?account=...
   else if (pathname === `${base}/reconciliation` && (searchParams.has("account") || searchParams.get("action") === "recover")) {
     const accLabel = reconciliationUsername || "Account Evidence";

@@ -1,9 +1,10 @@
 export function downloadReportWorkbook({ data, headers }) {
   const disposition = headers["content-disposition"] || "";
   const encodedName = disposition.match(/(?:^|;\s*)filename\*=UTF-8''([^;]+)/i)?.[1];
+  const plainName = disposition.match(/(?:^|;\s*)filename=(?:"([^"]+)"|([^;]+))/i);
   const filename = encodedName
     ? decodeURIComponent(encodedName)
-    : disposition.match(/(?:^|;\s*)filename="([^"]+)"/i)?.[1];
+    : plainName?.[1] ?? plainName?.[2]?.trim();
   const url = URL.createObjectURL(data);
   const anchor = document.createElement("a");
   anchor.href = url;

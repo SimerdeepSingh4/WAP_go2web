@@ -1,34 +1,24 @@
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
-import { ArrowLeft, ListChecks, Clock } from "lucide-react";
+import { Link } from "react-router";
+import { ArrowLeft, Clock, FilePlus2, ListChecks, Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { SectionCard } from "@/features/campaigns/components/create/CampaignDetailsSection";
-import OriginalUploadPreview from "@/features/campaigns/components/report/OriginalUploadPreview";
 import { PageHeading, QueryState } from "@/features/dashboard/components/shared";
 import { DetailSkeleton } from "@/components/ui/page-skeletons";
 import { dateTime } from "@/lib/format";
-import FilteringNumberActions from "../components/FilteringNumberActions";
 import FilteringPublishedResults from "../components/FilteringPublishedResults";
 import FilteringReference from "../components/FilteringReference";
-import FilteringResultEditor from "../components/FilteringResultEditor";
 import FilteringStatusBadge from "../components/FilteringStatusBadge";
+import FilteringSubmittedNumbers from "../components/FilteringSubmittedNumbers";
 import { useFilteringRequest } from "../hooks/useNumberFiltering";
 
 export default function NumberFilteringDetail({ id, base, admin }) {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const query = useFilteringRequest(id);
   const request = query.data?.data;
   const canReview = admin && user?.role === "Super Admin" && !user?.isPreview;
-  const [isEditing, setIsEditing] = useState(false);
   const requestedAt = request && dateTime(request.createdAt).replace(",", "").replace(/\s(?:am|pm)$/i, "");
-  const showEditor = request && canReview && (!request.publishedAt || isEditing);
-  const originalUpload = request && (
-    <OriginalUploadPreview numbers={request.submittedNumbers} count={request.submittedRowCount} actions={request.submittedNumbers && (
-      <FilteringNumberActions numbers={request.submittedNumbers} fileName={`filtering-${request.id}-submitted.txt`} />
-    )} />
-  );
+  const requestsPath = `${base}/number-filtering`;
 
   return (
     <>
@@ -48,26 +38,22 @@ export default function NumberFilteringDetail({ id, base, admin }) {
             <FilteringStatusBadge status={request.status} />
           </span>
         )}
-        action={<Button nativeButton={false} readOnlySafe variant="outline" render={<Link to={`${base}/number-filtering`} />}><ArrowLeft />All requests</Button>}
+        action={(
+          <>
+            <Button nativeButton={false} readOnlySafe variant="outline" render={<Link to={requestsPath} />}><ArrowLeft />All requests</Button>
+            {request && canReview && (
+              <Button nativeButton={false} render={<Link to={`${requestsPath}/${id}/report/create`} />}>
+                {request.publishedAt ? <><Pencil />Edit report</> : <><FilePlus2 />Create report</>}
+              </Button>
+            )}
+          </>
+        )}
       />
       <QueryState query={query} skeleton={<DetailSkeleton />}>
         {request && (
           <div className="min-w-0 space-y-5">
-            {showEditor && (
-              <FilteringResultEditor
-                key={`${user.id || user._id}:${id}`}
-                request={request}
-                originalUpload={originalUpload}
-                onCancel={request.publishedAt ? () => setIsEditing(false) : undefined}
-                onPublished={() => { setIsEditing(false); navigate("#published-results", { replace: true }); }}
-              />
-            )}
-            {request.publishedAt && !isEditing && (
-              <FilteringPublishedResults
-                request={request}
-                onEdit={canReview ? () => setIsEditing(true) : undefined}
-              />
-            )}
+            <FilteringSubmittedNumbers request={request} />
+            {request.publishedAt && <FilteringPublishedResults request={request} />}
             {!canReview && !request.publishedAt && (
               <SectionCard icon={ListChecks} title="Filtering results">
                 <div className="space-y-3">
@@ -83,7 +69,6 @@ export default function NumberFilteringDetail({ id, base, admin }) {
                 </div>
               </SectionCard>
             )}
-            {!showEditor && originalUpload}
           </div>
         )}
       </QueryState>

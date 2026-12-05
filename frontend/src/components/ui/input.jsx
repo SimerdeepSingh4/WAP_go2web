@@ -7,6 +7,7 @@ function Input({
   className,
   type,
   disabled,
+  readOnlySafe = false,
   ...props
 }) {
   const readOnly = useContext(ReadOnlyContext);
@@ -19,7 +20,7 @@ function Input({
         className
       )}
       {...props}
-      disabled={disabled || Boolean(readOnly?.restriction)}
+      disabled={disabled || Boolean(readOnly?.restriction && !readOnlySafe)}
     />
   )
 }

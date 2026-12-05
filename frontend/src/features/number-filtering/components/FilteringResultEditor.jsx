@@ -4,12 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import { useAuth } from "@/features/auth/hooks/useAuth";
+import OriginalUploadPreview from "@/features/campaigns/components/report/OriginalUploadPreview";
 import ReportCategoryCard, { ReportCategoryNumbers } from "@/features/campaigns/components/report/ReportCategoryCard";
 import { readCampaignDraft, removeCampaignDraft, writeCampaignDraft } from "@/features/campaigns/lib/draftStorage";
 import OverviewMetricCards from "@/features/dashboard/components/OverviewMetricCards";
 import { FormError } from "@/features/dashboard/components/shared";
 import { number } from "@/lib/format";
-import { FILTERING_RESULT_CATEGORIES, MAX_FILTERING_CATEGORIES, matchCategorizedFilteringResults } from "../../../../../shared/numberFiltering.js";
+import { FILTERING_RESULT_CATEGORIES, MAX_FILTERING_CATEGORIES, filteringRequestReference, matchCategorizedFilteringResults } from "../../../../../shared/numberFiltering.js";
 import { useSaveFilteringResults } from "../hooks/useNumberFiltering";
 import { filteringReportChanges, getPublishedFilteringResults, getSubmittedFilteringRows, makeEditorCategories, pasteFilteringNumbers } from "../lib/filteringEditor";
 import { FilteringCategoryDialog, FilteringMissingRowsDialog, FilteringReviewChanges } from "./FilteringEditorDialogs";
@@ -19,7 +20,7 @@ import FilteringPublishedResults from "./FilteringPublishedResults";
 
 const presetIds = new Set(FILTERING_RESULT_CATEGORIES.map(category => category.id));
 
-export default function FilteringResultEditor({ request, originalUpload, onCancel, onPublished }) {
+export default function FilteringResultEditor({ request, onPublished }) {
   const idPrefix = useId();
   const { user } = useAuth();
   const accountId = user?.id || user?._id;
@@ -173,6 +174,11 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
   const publishLabel = request.publishedAt ? "Update results" : "Publish results";
   const resetDialog = confirmation === "reset";
   const closingRequest = confirmation === "close";
+  const originalUpload = (
+    <OriginalUploadPreview numbers={request.submittedNumbers} count={request.submittedRowCount} actions={request.submittedNumbers && (
+      <FilteringNumberActions numbers={request.submittedNumbers} csvRows={submittedRows} fileName={`${filteringRequestReference(request.id)}-uploaded.csv`} />
+    )} />
+  );
 
   return (
     <section className="min-w-0 space-y-4" data-tour="number-filtering-results" aria-labelledby="filtering-result-editor-title">
@@ -282,10 +288,11 @@ export default function FilteringResultEditor({ request, originalUpload, onCance
               );
             })}
           </div>
-          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3">
-            {onCancel && <Button type="button" variant="ghost" size="sm" disabled={mutation.isPending} onClick={onCancel}><ArrowLeft />Back to published results</Button>}
-            {request.status !== "CLOSED" && <Button type="button" variant="ghost" size="sm" className="ml-auto" disabled={readOnly} onClick={() => setConfirmation("close")}>Close request</Button>}
-          </footer>
+          {request.status !== "CLOSED" && (
+            <footer className="flex justify-end border-t border-border pt-3">
+              <Button type="button" variant="ghost" size="sm" disabled={readOnly} onClick={() => setConfirmation("close")}>Close request</Button>
+            </footer>
+          )}
         </>
       )}
 

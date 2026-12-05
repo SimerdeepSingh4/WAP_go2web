@@ -1,4 +1,5 @@
-import { Check, ChevronRight, Wallet } from "lucide-react";
+import { Check, ChevronRight, RotateCcw, Wallet } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { number } from "@/lib/format";
 
@@ -7,6 +8,8 @@ export default function CreateCampaignHeader({
   availableCredits,
   loadingCredits = false,
   isAdmin = false,
+  onReset,
+  resetDisabled,
 }) {
   const sections = [
     { label: "Details", id: "create-details", targets: ["create-details", "create-timing"] },
@@ -21,7 +24,10 @@ export default function CreateCampaignHeader({
   return (
     <header className="campaign-create-header">
       <div className="campaign-create-heading">
-        <div><h1>Create a campaign</h1><p>Prepare your message, choose your audience, and review the credit cost.</p></div>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center justify-between gap-3">
+          <div><h1>Create a campaign</h1><p>Prepare your message, choose your audience, and review the credit cost.</p></div>
+          <Button type="button" variant="outline" size="sm" onClick={onReset} disabled={resetDisabled}><RotateCcw />Reset</Button>
+        </div>
         <dl className="campaign-wallet">
           <dt><Wallet size={16} aria-hidden="true" />Available balance</dt>
           <dd>

@@ -5,9 +5,9 @@ import { toast } from "@/components/ui/toast";
 import { downloadReportWorkbook } from "@/features/campaigns/lib/downloadReportWorkbook";
 import { numberFilteringApi } from "../services/numberFiltering.api";
 
-export default function FilteringExcelButton({ id, draft, disabled }) {
+export default function FilteringExcelButton({ id, draft, filters, disabled }) {
   const download = useMutation({
-    mutationFn: async () => downloadReportWorkbook(await numberFilteringApi.report(id, draft)),
+    mutationFn: async () => downloadReportWorkbook(await numberFilteringApi.report(id, draft, filters)),
     onError: async (error) => {
       let message = error.message;
       try {
@@ -21,7 +21,7 @@ export default function FilteringExcelButton({ id, draft, disabled }) {
   return (
     <Button type="button" variant="outline" size="sm" readOnlySafe={!draft} disabled={disabled || download.isPending} onClick={() => download.mutate()}>
       {download.isPending ? <Loader2 className="animate-spin" /> : <FileSpreadsheet />}
-      {download.isPending ? "Downloading…" : "Download Excel"}
+      {download.isPending ? "Downloading…" : filters ? "Download filtered Excel" : "Download Excel"}
     </Button>
   );
 }

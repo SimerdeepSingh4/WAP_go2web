@@ -19,6 +19,23 @@ export const FILTERING_STATUS_LABELS = Object.freeze({
 });
 export const FILTERING_STATUSES = Object.freeze(Object.keys(FILTERING_STATUS_LABELS));
 
+export function filteringRequestReference(id) {
+    const value = String(id ?? "").toUpperCase();
+    return value && (value.startsWith("FLT-") ? value : `FLT-${value}`);
+}
+
+export function filteringReportFilename(id, { draft, category, search, extension = "xlsx" } = {}) {
+    const label = category?.label.normalize("NFC").toLowerCase().replace(/[^\p{L}\p{M}\p{N}]+/gu, "-").replace(/^-|-$/g, "");
+    const suffix = category ? label || category.id : "all-categories";
+    return `${filteringRequestReference(id)}-${draft ? "draft" : "published"}-${suffix}${search ? "-search-results" : ""}.${extension}`;
+}
+
+export function filterResultRows(rows, category = "all", search = "") {
+    const keyword = search.trim();
+    if (category === "all" && !keyword) return rows;
+    return rows.filter(row => (category === "all" || row.category === category) && row.phoneNumber.includes(keyword));
+}
+
 export function isFilteringCategoryLabel(label) {
     return Boolean(label) && label.length <= MAX_FILTERING_CATEGORY_LABEL && !/[\u0000-\u001f\u007f]/.test(label);
 }

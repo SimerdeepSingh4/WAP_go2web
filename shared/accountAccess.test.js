@@ -20,6 +20,7 @@ test("restricted accounts can read data and contact support but cannot change wo
     ["POST", "/api/support", `/conversations/${id}/messages`],
     ["POST", "/api/support", `/conversations/${id}/attachments`],
     ["POST", "/api/support", `/conversations/${id}/read`],
+    ["POST", "/api/number-filtering", `/${id}/report/published`],
   ]) assert.equal(allowsRestrictedRequest({ method, baseUrl, path }), true, `${method} ${baseUrl}${path}`);
   for (const [method, baseUrl, path] of [
     ["POST", "/api/campaigns", "/"], ["POST", "/api/credits", "/allocate"],
@@ -29,6 +30,7 @@ test("restricted accounts can read data and contact support but cannot change wo
     ["PATCH", "/api/support", `/conversations/${id}/status`],
     ["POST", "/api/support", `/conversations/${id}/escalate`],
     ["POST", "/api/support", `/conversations/${id}/messages/extra`],
+    ["POST", "/api/number-filtering", `/${id}/report`], ["PUT", "/api/number-filtering", `/${id}/results`],
   ]) assert.equal(allowsRestrictedRequest({ method, baseUrl, path }), false, `${method} ${baseUrl}${path}`);
 });
 

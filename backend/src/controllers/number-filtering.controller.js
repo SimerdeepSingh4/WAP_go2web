@@ -11,7 +11,7 @@ import { notifyRole, notifyUser } from "../services/socket.service.js";
 import { loadArchivedReportRows } from "../services/report-archive-storage.js";
 import {
     FILTERING_RESULT_CATEGORIES, FILTERING_STATUSES, LEGACY_FILTERING_CATEGORY,
-    matchCategorizedFilteringResults, matchFilteringResults, parseFilteringRows,
+    filterResultRows, filteringReportFilename, matchCategorizedFilteringResults, matchFilteringResults, parseFilteringRows,
 } from "../../../shared/numberFiltering.js";
 
 const pageSize = 20;
@@ -135,15 +135,22 @@ export async function getFilteringRequest(req, res) {
     } finally { await session?.endSession(); }
 }
 
-export async function exportFilteringReport(req, res) {
-    const draft = req.method === "POST";
-    const { revision, categories } = req.body ?? {};
+async function exportFilteringReport(req, res, draft) {
+    const { revision, categories, filters = {} } = req.body ?? {};
     if (draft && (!reviewer(req) || req.user.isPreview)) {
         return res.status(403).json({ success: false, message: "Only super admins can download a draft report." });
     }
     if (draft && (!Number.isSafeInteger(revision) || revision < 0)) {
         return res.status(400).json({ success: false, message: "Choose a valid draft revision." });
     }
+    if (!filters || typeof filters !== "object" || Array.isArray(filters)) {
+        return res.status(400).json({ success: false, message: "Choose valid report filters." });
+    }
+    const { category = "all", search = "" } = filters;
+    if (typeof category !== "string" || typeof search !== "string") {
+        return res.status(400).json({ success: false, message: "Choose valid report filters." });
+    }
+    const keyword = search.trim();
 
     try {
         const report = await mongoose.connection.transaction(async (session) => {
@@ -161,19 +168,32 @@ export async function exportFilteringReport(req, res) {
         if (report.error || report.invalidCount) return invalidCategories(res, report);
 
         const labels = new Map(report.categories.map(({ id, label }) => [id, label]));
+        const selectedCategory = report.categories.find(item => item.id === category);
+        if (category !== "all" && !selectedCategory) {
+            return res.status(400).json({ success: false, message: "That category is unavailable. Refresh the report and choose a category again." });
+        }
+        const rows = filterResultRows(report.rows, category, keyword);
         const sheet = xlsx.utils.aoa_to_sheet([
             ["Original row", "Phone number", "Result category", "Notes"],
-            ...report.rows.map(({ rowNumber, phoneNumber, category }) => [rowNumber, phoneNumber, labels.get(category) ?? LEGACY_FILTERING_CATEGORY.label, "—"]),
+            ...rows.map(({ rowNumber, phoneNumber, category }) => [rowNumber, phoneNumber, labels.get(category) ?? LEGACY_FILTERING_CATEGORY.label, "—"]),
         ]);
         sheet["!cols"] = [{ wch: 14 }, { wch: 21 }, { wch: 40 }, { wch: 28 }];
         const workbook = xlsx.utils.book_new();
         xlsx.utils.book_append_sheet(workbook, sheet, "Filtering results");
-        res.attachment(`filtering-${req.params.id}${draft ? "-draft" : ""}.xlsx`);
+        res.attachment(filteringReportFilename(req.params.id, { draft, category: selectedCategory, search: keyword }));
         res.setHeader("Access-Control-Expose-Headers", "Content-Disposition");
         return res.send(xlsx.write(workbook, { type: "buffer", bookType: "xlsx" }));
     } catch (error) {
         return respondError(req, res, error, "Could not download the filtering report.");
     }
+}
+
+export function exportPublishedFilteringReport(req, res) {
+    return exportFilteringReport(req, res, false);
+}
+
+export function exportDraftFilteringReport(req, res) {
+    return exportFilteringReport(req, res, true);
 }
 
 export async function createFilteringRequest(req, res) {

@@ -2,7 +2,7 @@ import { Copy, Download } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { toast } from "@/components/ui/toast";
 
-export default function FilteringNumberActions({ numbers, fileName, copyLabel = "Copy", compact = false }) {
+export default function FilteringNumberActions({ numbers, fileName, csvRows, copyLabel = "Copy", compact = false }) {
   async function copy() {
     try {
       await navigator.clipboard.writeText(numbers);
@@ -13,7 +13,11 @@ export default function FilteringNumberActions({ numbers, fileName, copyLabel = 
   }
 
   function download() {
-    const url = URL.createObjectURL(new Blob([`${numbers}\n`], { type: "text/plain;charset=utf-8" }));
+    const contents = csvRows
+      ? ["Submitted row,Phone number", ...csvRows.map(row => `${row.rowNumber},${row.phoneNumber}`), ""].join("\r\n")
+      : `${numbers}\n`;
+    const type = csvRows ? "text/csv;charset=utf-8" : "text/plain;charset=utf-8";
+    const url = URL.createObjectURL(new Blob([contents], { type }));
     const link = document.createElement("a");
     link.href = url;
     link.download = fileName;
@@ -27,7 +31,7 @@ export default function FilteringNumberActions({ numbers, fileName, copyLabel = 
         <Copy aria-hidden="true" className={compact ? "size-3" : undefined} />{copyLabel}
       </Button>
       {fileName && <Button type="button" variant="outline" size="sm" readOnlySafe disabled={!numbers} onClick={download}>
-        <Download aria-hidden="true" />Download TXT
+        <Download aria-hidden="true" />{csvRows ? "Download CSV" : "Download TXT"}
       </Button>}
     </div>
   );

@@ -43,6 +43,7 @@ const CampaignDetailPage = lazy(routeLoaders.CampaignDetailPage);
 const CampaignReportPage = lazy(routeLoaders.CampaignReportPage);
 const CreateCampaignReportPage = lazy(routeLoaders.CreateCampaignReportPage);
 const NumberFilteringPage = lazy(routeLoaders.NumberFilteringPage);
+const CreateFilteringReportPage = lazy(routeLoaders.CreateFilteringReportPage);
 const supportError = <WorkspacePageError title="Support chat couldn’t open" reloadLabel="Reload chat" />;
 const filteringError = <WorkspacePageError title="Number Filtering couldn’t open" />;
 const settingsError = <WorkspacePageError title="Settings couldn’t open" reloadLabel="Reload settings" />;
@@ -166,6 +167,7 @@ export const router = createBrowserRouter([
       { path: "campaigns/:id/report", element: <CampaignReportPage /> },
       { path: "number-filtering", element: <NumberFilteringPage base="/admin" />, errorElement: filteringError },
       { path: "number-filtering/:id", element: <NumberFilteringPage base="/admin" />, errorElement: filteringError },
+      { path: "number-filtering/:id/report/create", element: <CreateFilteringReportPage />, errorElement: filteringError },
       { path: "whitelist-numbers", element: <AdminContacts /> },
       { path: "contacts", element: <Navigate to="/admin/whitelist-numbers" replace /> },
       { path: "reports", element: <Navigate to="/admin/campaigns?status=unreported" replace /> },

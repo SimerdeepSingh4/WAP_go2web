@@ -246,14 +246,16 @@ test("Excel downloads preserve original row numbers and keep draft results priva
     assert.deepEqual(adminView.body.data.submittedRowNumbers, [1, 3, 4]);
     assert.equal((await request(buyer, `/${id}/report`)).status, 404);
     assert.equal((await request(buyer, `/${id}/report`, { method: "POST", body: { categories, revision: 0 } })).status, 403);
+    assert.equal((await request(buyer, `/${id}/report/published`, { method: "POST", body: { filters: { category: "valid" } } })).status, 404);
 
-    async function download(actor, draft) {
-        const response = await fetch(`${base}/${id}/report`, {
+    async function download(actor, { draft, filters, filename }) {
+        const path = `/${id}/report${!draft && filters ? "/published" : ""}`;
+        const response = await fetch(base + path, {
             headers: { ...actor.headers, "Content-Type": "application/json" },
-            ...(draft && { method: "POST", body: JSON.stringify(draft) }),
+            ...((draft || filters) && { method: "POST", body: JSON.stringify({ ...draft, filters }) }),
         });
         assert.equal(response.status, 200);
-        assert.match(response.headers.get("content-disposition"), /\.xlsx/);
+        assert.equal(response.headers.get("content-disposition")?.replaceAll('"', ""), `attachment; filename=FLT-${id.toUpperCase()}-${filename}.xlsx`);
         const workbook = xlsx.read(Buffer.from(await response.arrayBuffer()), { type: "buffer" });
         return xlsx.utils.sheet_to_json(workbook.Sheets["Filtering results"], { header: 1 });
     }
@@ -272,11 +274,29 @@ test("Excel downloads preserve original row numbers and keep draft results priva
     } });
     assert.equal(wrongRepeat.status, 400);
     assert.match(wrongRepeat.body.categoryIssues[0].message, /Duplicate numbers/);
-    assert.deepEqual(await download(admin, { categories, revision: 0 }), expected);
+    const draft = { categories, revision: 0 };
+    assert.deepEqual(await download(admin, { draft, filename: "draft-all-categories" }), expected);
+    assert.deepEqual(await download(admin, {
+        draft, filters: { category: "extra", search: ` ${first} ` }, filename: "draft-duplicate-numbers-search-results",
+    }), [expected[0], expected[2]]);
     assert.equal((await request(admin, `/${id}/results`, { method: "PUT", body: { categories, revision: 0, mode: "publish" } })).status, 200);
-    assert.deepEqual(await download(buyer), expected);
+    assert.deepEqual(await download(buyer, { filename: "published-all-categories" }), expected);
+    assert.deepEqual(await download(admin, {
+        filters: { category: "duplicates" }, filename: "published-needs-review",
+    }), [expected[0], expected[3]]);
+    assert.deepEqual(await download(buyer, {
+        filters: { search: first }, filename: "published-all-categories-search-results",
+    }), [expected[0], expected[1], expected[2]]);
+    assert.deepEqual(await download(buyer, {
+        filters: { category: "valid", search: second }, filename: "published-ready-to-use-search-results",
+    }), [expected[0]]);
     assert.equal((await request(outsider, `/${id}/report`)).status, 404);
+    assert.equal((await request(outsider, `/${id}/report/published`, { method: "POST", body: { filters: { category: "valid" } } })).status, 404);
     assert.equal((await request(admin, `/${id}/report`, { method: "POST", body: { categories, revision: 0 } })).status, 409);
+    await User.collection.updateOne({ _id: buyer.id }, { $set: { status: "expired" } });
+    assert.deepEqual(await download(buyer, {
+        filters: { category: "valid", search: first }, filename: "published-ready-to-use-search-results",
+    }), [expected[0], expected[1]]);
 });
 
 test("validation, wallet locks, insufficient credits and failed persistence leave no debit", async t => {

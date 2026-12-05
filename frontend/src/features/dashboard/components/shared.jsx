@@ -46,16 +46,16 @@ export function StatusBadge({ status }) {
   return <Badge variant="outline" className="portal-status font-normal" data-tone={tone}>{statusLabels[status] || status}</Badge>;
 }
 
-export function FilterSelect({ label, value, onChange, options, id, disabled = false, accountSearch, invalid, describedBy }) {
+export function FilterSelect({ label, value, onChange, options, id, disabled = false, accountSearch, invalid, describedBy, readOnlySafe = false }) {
   if (accountSearch || options.some(option => /^[a-f\d]{24}$/i.test(String(option.value)))) return <AccountPicker {...{ label, value, onChange, options, id, disabled, invalid, describedBy }} accountSearch={accountSearch || {}} />;
   return <Select value={value} onValueChange={onChange} items={options} disabled={disabled}>
-    <SelectTrigger id={id} aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy} className="filter-select-trigger h-10 min-w-36 max-w-full"><SelectValue /></SelectTrigger>
+    <SelectTrigger id={id} data-readonly-safe={readOnlySafe || undefined} aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy} className="filter-select-trigger h-10 min-w-36 max-w-full"><SelectValue /></SelectTrigger>
     <SelectContent align="start" alignItemWithTrigger={false}>{options.map((option) => <SelectItem key={option.value} value={option.value}>{option.label}</SelectItem>)}</SelectContent>
   </Select>;
 }
 
 export function SearchBox({ value, onChange, label = "Search" }) {
-  return <div className="portal-search-field relative w-full sm:w-72"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" /><Input className="h-9 pl-9 pr-10" type="search" aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} />{value && <button type="button" className="portal-search-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={(event) => { onChange(""); event.currentTarget.parentElement.querySelector("input")?.focus(); }}><X aria-hidden="true" /></button>}</div>;
+  return <div className="portal-search-field relative w-full sm:w-72"><Search className="pointer-events-none absolute left-3 top-3 size-4 text-muted-foreground" aria-hidden="true" /><Input className="h-9 pl-9 pr-10" type="search" readOnlySafe aria-label={label} placeholder={label} value={value} onChange={(e) => onChange(e.target.value)} />{value && <button type="button" data-readonly-safe="true" className="portal-search-clear" aria-label={`Clear ${label.toLowerCase()}`} onClick={(event) => { onChange(""); event.currentTarget.parentElement.querySelector("input")?.focus(); }}><X aria-hidden="true" /></button>}</div>;
 }
 
 export function ClearFiltersButton({ keys = ["search", "status"] }) {
@@ -93,7 +93,7 @@ export function FormError({ message }) {
 }
 
 export function Pager({ page, totalPages, total, onChange, disabled }) {
-  return <div className="responsive-table-pager flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground"><span>{total} record{total === 1 ? "" : "s"}</span><nav aria-label="Table pagination" className="flex items-center gap-3"><span>Page {page} of {Math.max(1, totalPages)}</span><Button variant="outline" size="icon-sm" aria-label="Previous page" disabled={disabled || page <= 1} onClick={() => onChange(page - 1)}><ChevronLeft /></Button><Button variant="outline" size="icon-sm" aria-label="Next page" disabled={disabled || page >= totalPages} onClick={() => onChange(page + 1)}><ChevronRight /></Button></nav></div>;
+  return <div className="responsive-table-pager flex flex-wrap items-center justify-between gap-3 border-t px-4 py-3 text-xs text-muted-foreground"><span>{total} record{total === 1 ? "" : "s"}</span><nav aria-label="Table pagination" className="flex items-center gap-3"><span>Page {page} of {Math.max(1, totalPages)}</span><Button type="button" variant="outline" size="icon-sm" readOnlySafe aria-label="Previous page" disabled={disabled || page <= 1} onClick={() => onChange(page - 1)}><ChevronLeft /></Button><Button type="button" variant="outline" size="icon-sm" readOnlySafe aria-label="Next page" disabled={disabled || page >= totalPages} onClick={() => onChange(page + 1)}><ChevronRight /></Button></nav></div>;
 }
 
 export function DataTable({ rows, columns, emptyTitle = "No matching records", emptyDescription = "Try another search or clear the filters.", emptyAction, pageSize = 10, caption, paginated = true, mobile, compact = false, className = "", sort: controlledSort, onSortChange }) {

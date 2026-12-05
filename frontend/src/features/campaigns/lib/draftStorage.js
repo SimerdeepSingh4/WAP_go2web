@@ -1,6 +1,7 @@
 const DATABASE_NAME = "wap-campaign-drafts";
 const STORE_NAME = "drafts";
 const DATABASE_VERSION = 1;
+const pendingWrites = new Map();
 
 function openDatabase() {
   return new Promise((resolve, reject) => {
@@ -20,9 +21,10 @@ async function runRequest(mode, operation) {
   return new Promise((resolve, reject) => {
     const transaction = database.transaction(STORE_NAME, mode);
     const request = operation(transaction.objectStore(STORE_NAME));
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-    transaction.oncomplete = () => database.close();
+    transaction.oncomplete = () => {
+      database.close();
+      resolve(request.result);
+    };
     transaction.onerror = () => {
       database.close();
       reject(transaction.error);
@@ -34,18 +36,30 @@ async function runRequest(mode, operation) {
   });
 }
 
+function queueWrite(key, operation) {
+  const previous = pendingWrites.get(key) ?? Promise.resolve();
+  const write = previous.catch(() => {}).then(() => runRequest("readwrite", operation));
+  pendingWrites.set(key, write);
+  const clear = () => {
+    if (pendingWrites.get(key) === write) pendingWrites.delete(key);
+  };
+  write.then(clear, clear);
+  return write;
+}
+
 export const readCampaignDraft = async (key) => {
   if (!globalThis.indexedDB) return null;
+  await pendingWrites.get(key)?.catch(() => {});
   const draft = await runRequest("readonly", (store) => store.get(key));
   return draft?.value ?? null;
 };
 
 export const writeCampaignDraft = async (key, value) => {
   if (!globalThis.indexedDB) return;
-  await runRequest("readwrite", (store) => store.put({ key, value, updatedAt: Date.now() }));
+  await queueWrite(key, (store) => store.put({ key, value, updatedAt: Date.now() }));
 };
 
 export const removeCampaignDraft = async (key) => {
   if (!globalThis.indexedDB) return;
-  await runRequest("readwrite", (store) => store.delete(key));
+  await queueWrite(key, (store) => store.delete(key));
 };

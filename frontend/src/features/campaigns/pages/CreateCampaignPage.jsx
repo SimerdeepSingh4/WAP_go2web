@@ -45,6 +45,11 @@ function htmlToText(html) {
 }
 
 export default function CreateCampaignPage() {
+  const [formVersion, setFormVersion] = useState(0);
+  return <CreateCampaignForm key={formVersion} onReset={() => setFormVersion(version => version + 1)} />;
+}
+
+function CreateCampaignForm({ onReset }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const uploadLimits = useMediaUploadLimits();
@@ -55,6 +60,7 @@ export default function CreateCampaignPage() {
   const submitting = useRef(false);
   const finished = useRef(false);
   const fileInputRef = useRef(null);
+  const recipientFileReaders = useRef(new Set());
   const errorRef = useRef(null);
 
   const base = user?.role === "Super Admin" ? "/admin" : user?.role === "Reseller" ? "/reseller" : "/user";
@@ -132,6 +138,13 @@ export default function CreateCampaignPage() {
   // Revoke object URLs when replaced or on unmount
   useEffect(() => () => { if (media.image?.preview) URL.revokeObjectURL(media.image.preview); }, [media.image]);
   useEffect(() => () => { if (media.video?.preview) URL.revokeObjectURL(media.video.preview); }, [media.video]);
+
+  useEffect(() => {
+    const readers = recipientFileReaders.current;
+    return () => {
+      for (const reader of readers) reader.abort();
+    };
+  }, []);
 
   const balanceQuery = useQuery({
     queryKey: ["myWalletBalance", user?.id || user?._id],
@@ -307,6 +320,9 @@ export default function CreateCampaignPage() {
       return;
     }
     const reader = new FileReader();
+    const readers = recipientFileReaders.current;
+    readers.add(reader);
+    reader.onloadend = () => readers.delete(reader);
     reader.onload = (event) => {
       const content = event.target?.result;
       if (typeof content === "string") {
@@ -361,6 +377,19 @@ export default function CreateCampaignPage() {
       toast.add({ title: "Campaign submission failed", description: msg, type: "error" });
     },
   });
+
+  async function resetDraft() {
+    if (!draftReady || submitting.current) return;
+    window.clearTimeout(draftSaveTimer.current);
+    const removal = draftKey ? removeCampaignDraft(draftKey) : null;
+    onReset();
+    try {
+      await removal;
+      toast.add({ title: "Campaign draft cleared", type: "success" });
+    } catch {
+      toast.add({ title: "Couldn’t clear the saved campaign draft", type: "error" });
+    }
+  }
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -457,6 +486,8 @@ export default function CreateCampaignPage() {
         availableCredits={balanceQuery.isSuccess ? currentBalance : null}
         loadingCredits={!isAdmin && balanceQuery.isLoading}
         isAdmin={isAdmin}
+        onReset={resetDraft}
+        resetDisabled={!draftReady || createCampaignMutation.isPending}
       />
 
       <div id="campaign-form-alerts" ref={errorRef} className={formError || isLocked || isDailyLimitReached ? "space-y-3" : "hidden"}>

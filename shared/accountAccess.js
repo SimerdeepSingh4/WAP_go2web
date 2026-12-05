@@ -21,6 +21,7 @@ export function allowsRestrictedRequest({ method, baseUrl, path }) {
       (method === "DELETE" && /^\/logout\/[^/]+\/?$/.test(path));
   }
   if (baseUrl === "/api/users" && method === "POST" && ["/exit-preview", "/exit-impersonation"].includes(path)) return true;
+  if (baseUrl === "/api/number-filtering" && method === "POST" && /^\/[a-f\d]{24}\/report\/published\/?$/i.test(path)) return true;
   // Existing support handlers still check roles and conversation membership.
   if (baseUrl !== "/api/support" || method !== "POST") return false;
   return path === "/conversations" || /^\/conversations\/[a-f\d]{24}\/(?:messages|read|attachments)\/?$/i.test(path);

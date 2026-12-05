@@ -31,6 +31,7 @@ export const routeLoaders = {
   CampaignReportPage: () => import("@/features/campaigns/pages/CampaignReportPage.jsx"),
   CreateCampaignReportPage: () => import("@/features/campaigns/pages/CreateCampaignReportPage.jsx"),
   NumberFilteringPage: () => import("@/features/number-filtering/pages/NumberFilteringPage.jsx"),
+  CreateFilteringReportPage: () => import("@/features/number-filtering/pages/CreateFilteringReportPage.jsx"),
 };
 
 const prefetched = new Set();
@@ -50,6 +51,7 @@ const sharedMatchers = [
   [/\/campaigns\/[^/]+\/report\/create\/?$/, "CreateCampaignReportPage"],
   [/\/campaigns\/[^/]+\/report\/?$/, "CampaignReportPage"],
   [/\/campaigns\/[^/]+\/?$/, "CampaignDetailPage"],
+  [/\/number-filtering\/[^/]+\/report\/create\/?$/, "CreateFilteringReportPage"],
   [/\/number-filtering(\/|$)/, "NumberFilteringPage"],
   [/\/notifications\/?$/, "NotificationsPage"],
   [/\/support\/?$/, "SupportChatPage"],

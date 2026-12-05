@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
-import { useNavigate } from "react-router";
-import { ArrowRight, Wallet, Clock, Zap } from "lucide-react";
+import { Link, useNavigate } from "react-router";
+import { ArrowLeft, ArrowRight, Clock, RotateCcw, Wallet, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import RechargeModal from "@/features/credits/components/RechargeModal";
@@ -8,7 +8,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { toast } from "@/components/ui/toast";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import CampaignRecipientsInput from "@/features/campaigns/components/create/CampaignRecipientsInput";
-import { FormError } from "@/features/dashboard/components/shared";
+import { FormError, PageHeading } from "@/features/dashboard/components/shared";
 import { useResellerQuery } from "@/features/reseller/hooks/useReseller";
 import { useUserQuery } from "@/features/user/hooks/useUser";
 import { number } from "@/lib/format";
@@ -46,8 +46,25 @@ export default function FilteringRequestForm({ base }) {
     });
   }
 
+  function resetDraft() {
+    setNumbers("");
+    setReviewOpen(false);
+    submission.reset();
+    toast.add({ title: "Filtering request cleared", type: "success" });
+  }
+
   return (
     <>
+      <PageHeading
+        title="New filtering request"
+        description="Enter your numbers, then review the credit charge before submitting."
+        action={(
+          <>
+            <Button type="button" variant="outline" disabled={!numbers || submission.isPending} onClick={resetDraft}><RotateCcw />Reset</Button>
+            <Button nativeButton={false} variant="outline" render={<Link to={`${base}/number-filtering`} />}><ArrowLeft />All requests</Button>
+          </>
+        )}
+      />
       <form className="filtering-request-form" onSubmit={event => {
         event.preventDefault();
         if (canSubmit) setReviewOpen(true);
