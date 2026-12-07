@@ -2,7 +2,6 @@ import { getRoutePrefetchHint } from "@/api/sessionToken";
 
 export const routeLoaders = {
   LoginPage: () => import("@/features/auth/pages/Login.jsx"),
-  Skiper46DevButton: () => import("@/components/dev/Skiper46DevButton.jsx"),
   ImpersonationHandoff: () => import("@/features/auth/pages/ImpersonationHandoff.jsx"),
   AdminLayout: () => import("@/features/admin/components/AdminLayout.jsx"),
   ResellerLayout: () => import("@/features/reseller/components/ResellerLayout.jsx"),

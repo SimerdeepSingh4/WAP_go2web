@@ -21,11 +21,6 @@ apiClient.interceptors.request.use(
     async (config) => {
         const scope = getSessionRequestScope();
         config.sessionScope = scope;
-        // A cached component or manual refetch must not send review requests
-        // after the browser's verified session has ended.
-        if (/(?:^|\/)review-pins(?:\/|\?|$)/.test(config.url || "") && !scope.accountId) {
-            throw Object.assign(new Error("Sign in to use review pins."), { code: "AUTH_REQUIRED", config });
-        }
         const context = config.accountContextOverride || scope.context;
         if (context) {
             config.headers["X-Account-Context"] = context;
@@ -55,10 +50,6 @@ apiClient.interceptors.response.use(
     },
     (error) => {
         if (!isSessionRequestCurrent(error.config?.sessionScope, error.config?.sessionControl)) return Promise.reject(sessionChangedError());
-        // Review pins are an optional UI tool; their failures must never trigger auth logout loops or browser session changes
-        if (/(?:^|\/)review-pins(?:\/|\?|$)/.test(error.config?.url || "")) {
-            return Promise.reject(error);
-        }
         if (error.response?.data?.code === "BROWSER_SESSION_CHANGED") {
             window.dispatchEvent(new CustomEvent("auth:session-changed"));
             return Promise.reject(sessionChangedError());

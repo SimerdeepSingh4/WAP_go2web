@@ -1,5 +1,5 @@
-import { Suspense, lazy } from "react";
-import { createBrowserRouter, Navigate, useParams, useLocation, Outlet } from "react-router";
+import { lazy } from "react";
+import { createBrowserRouter, Navigate, useParams } from "react-router";
 import { useAuth } from "./features/auth/hooks/useAuth.js";
 import RoleRoute from "./components/guards/RoleRoute.jsx";
 import PreviewBanner from "./components/guards/PreviewBanner.jsx";
@@ -9,7 +9,6 @@ import { AuthPageSkeleton, WorkspaceSkeleton } from "./components/ui/page-skelet
 import { routeLoaders } from "./lib/routeLoaders.js";
 
 const LoginPage = lazy(routeLoaders.LoginPage);
-const Skiper46DevButton = lazy(routeLoaders.Skiper46DevButton);
 const ImpersonationHandoff = lazy(routeLoaders.ImpersonationHandoff);
 const AdminLayout = lazy(routeLoaders.AdminLayout);
 const ResellerLayout = lazy(routeLoaders.ResellerLayout);
@@ -122,34 +121,15 @@ function PublicRoute({ children }) {
   return children;
 }
 
-function RootDevLayout() {
-  const { user, isLoading } = useAuth();
-  const { pathname } = useLocation();
-  const inWorkspace = /^\/(admin|reseller|user)(\/|$)/.test(pathname);
-  return (
-    <>
-      <Outlet />
-      {user && !isLoading && inWorkspace && (
-        <Suspense fallback={null}>
-          <Skiper46DevButton />
-        </Suspense>
-      )}
-    </>
-  );
-}
-
 export const router = createBrowserRouter([
   {
-    element: <RootDevLayout />,
-    children: [
-      {
-        path: "/",
-        element: (
-          <ProtectedRoute>
-            <Dashboard />
-          </ProtectedRoute>
-        ),
-      },
+    path: "/",
+    element: (
+      <ProtectedRoute>
+        <Dashboard />
+      </ProtectedRoute>
+    ),
+  },
   {
     path: "/admin",
     element: (
@@ -290,7 +270,5 @@ export const router = createBrowserRouter([
   {
     path: "*",
     element: <Navigate to="/" replace />,
-  },
-    ],
   },
 ]);

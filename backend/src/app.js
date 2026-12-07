@@ -26,7 +26,6 @@ import creditReconciliationRouter from "./routes/credit-reconciliation.routes.js
 import { auditRequestContext } from "./services/audit.service.js";
 import { uploadsStatic } from "./middlewares/uploads-static.middleware.js";
 import { isTrustedOrigin, protectBrowserRequest } from "./middlewares/browser-request.middleware.js";
-import reviewPinRouter from "./routes/reviewPin.routes.js";
 import numberFilteringRouter from "./routes/number-filtering.routes.js";
 import redisClient from "./config/redis.js";
 import { setRateLimitRedisClient } from "./middlewares/rate-limit.middleware.js";
@@ -79,7 +78,6 @@ app.use("/api/enterprise", enterpriseRouter);
 app.use("/api/branding", brandingRouter);
 app.use("/api/support", supportRouter);
 app.use("/api/settings", settingsRouter);
-app.use("/api/review-pins", reviewPinRouter);
 
 // Public Health & Keep-Alive endpoints (No auth required)
 app.use("/health", healthRouter);
