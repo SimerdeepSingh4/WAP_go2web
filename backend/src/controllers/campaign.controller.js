@@ -2596,30 +2596,17 @@ export default {
 
 /**
  * DELETE /api/campaigns/:id
- * Delete a campaign.
- * Permitted for:
- * - Super Admin (can delete any campaign)
- * - Owning User or Reseller
+ * Delete a campaign after its report has been published. Super Admin only.
  */
 export const deleteCampaign = async (req, res) => {
     const session = await mongoose.startSession();
     let campaign;
     try {
         await session.withTransaction(async () => {
-            // Re-read on every transaction retry so authorization and report
-            // checks use the same snapshot as the deletion.
+            // Re-read on every transaction retry so the report check uses the
+            // same snapshot as the deletion.
             campaign = await campaignModel.findById(req.params.id).session(session);
             if (!campaign) throw Object.assign(new Error("Campaign not found"), { statusCode: 404 });
-            const isSuperAdmin = req.user.role === "Super Admin";
-            const isOwner = String(campaign.userId) === String(req.user._id);
-            let isAssignedReseller = false;
-            if (req.user.role === "Reseller") {
-                const owner = await userModel.findById(campaign.userId).session(session);
-                isAssignedReseller = owner?.resellerId && String(owner.resellerId) === String(req.user._id);
-            }
-            if (!isSuperAdmin && !isOwner && !isAssignedReseller) {
-                throw Object.assign(new Error("You are not authorized to delete this campaign."), { statusCode: 403 });
-            }
             if (!campaign.publishedSpreadsheet?.publishedAt) {
                 throw Object.assign(new Error("This campaign has no published report. A Super Admin must create and publish its report before it can be deleted."), { statusCode: 409, code: "CAMPAIGN_REPORT_REQUIRED" });
             }

@@ -18,6 +18,7 @@ import { useAuth } from "@/features/auth/hooks/useAuth";
 import { dateTime } from "../../../lib/format";
 import { CampaignMediaSettings } from "../components/MediaUploadLimits";
 import CreditsAccessSettings from "../components/CreditsAccessSettings";
+import DashboardAnnouncementSettings from "../components/DashboardAnnouncementSettings";
 import { usePlatformSettings, useUpdatePlatformSettings } from "../hooks/usePlatformSettings";
 import { ACCOUNT_EXPIRY_LIMITS, isAccountExpiryValue } from "../../../../../shared/accountExpiry.js";
 import "./operating-rules.css";
@@ -36,6 +37,7 @@ const TABS = [
   { id: "billing", short: "Credits", long: " & access", title: "Credits & access", icon: Coins },
   { id: "devices", short: "Devices", long: " & sessions", title: "Devices & sessions", icon: MonitorSmartphone },
   { id: "branding", short: "Branding", long: "", title: "Platform branding", icon: Palette },
+  { id: "announcement", short: "Announcement", long: "", title: "Dashboard announcement", icon: CircleDot },
 ];
 const FIELD_META = {
   dailyCampaignLimit: ["campaigns", "daily-limit"],
@@ -259,7 +261,7 @@ export default function OperatingRules() {
 
       <section id={`operating-panel-${activeTab}`} role="tabpanel" aria-labelledby={`operating-tab-${activeTab}`} tabIndex={0} className="portal-settings-panel">
         <div className="portal-settings-panel-intro"><h2>{activeSection.title}</h2></div>
-        {activeTab === "branding" ? <ResellerBrandingSettings /> : (
+        {activeTab === "announcement" ? <DashboardAnnouncementSettings /> : activeTab === "branding" ? <ResellerBrandingSettings /> : (
           <form aria-label="Platform settings" className="admin-settings-form" noValidate onSubmit={handleSave}>
 
             {activeTab === "campaigns" && (

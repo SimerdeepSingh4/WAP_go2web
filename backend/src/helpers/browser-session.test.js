@@ -5,19 +5,23 @@ import mongoose from "mongoose";
 import bcrypt from "bcrypt";
 import express from "express";
 import cookieParser from "cookie-parser";
+import jwt from "jsonwebtoken";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import { io as connect } from "socket.io-client";
 
 Object.assign(process.env, { MONGO_URI: "mongodb://127.0.0.1/browser-session-test", JWT_SECRET: "browser-session-test-secret", REDIS_HOST: "127.0.0.1", REDIS_PORT: "6379", REDIS_PASSWORD: "test", AUDIT_SIGNING_KEY: "browser-session-test-audit-key-at-least-32-bytes", CLIENT_URL: "http://localhost:5173", DOTENV_CONFIG_QUIET: "true" });
 const { default: User } = await import("../models/user.model.js");
+const { default: Campaign } = await import("../models/campaign.model.js");
 const { default: Session } = await import("../models/session.model.js");
 const { AuditEvent, AuditHead } = await import("../models/audit.model.js");
 const { NotificationEvent } = await import("../models/notification.model.js");
 const { default: authRouter } = await import("../routes/auth.routes.js");
+const { default: campaignRouter } = await import("../routes/campaign.routes.js");
 const { protect } = await import("../middlewares/auth.middleware.js");
 const { protectBrowserRequest } = await import("../middlewares/browser-request.middleware.js");
 const { startFullAccessImpersonation, exitFullAccessImpersonation, impersonateUser, exitPreviewMode } = await import("../controllers/user.controller.js");
 const { initSocket } = await import("../services/socket.service.js");
+const { tokenHash } = await import("./browser-session.js");
 
 let mongo, server, sockets, origin, writes = 0;
 const accounts = {};
@@ -51,6 +55,7 @@ before(async () => {
     const app = express();
     app.use(express.json()); app.use(cookieParser()); app.use(protectBrowserRequest);
     app.use("/api/auth", authRouter);
+    app.use("/api/campaigns", campaignRouter);
     const usersRouter = express.Router();
     usersRouter.post("/:id/impersonate", protect, startFullAccessImpersonation);
     usersRouter.post("/:id/access", protect, impersonateUser);
@@ -89,6 +94,37 @@ async function login(role, jar = {}) {
     return jar;
 }
 const me = options => request("/api/auth/me", options);
+
+test("only Super Admin can delete campaigns, and deletion still requires a published report", async (t) => {
+    async function signIn(role) {
+        const userId = accounts[role]._id;
+        const token = jwt.sign({ userId }, process.env.JWT_SECRET, { expiresIn: "1h" });
+        const session = await Session.create({ userId, tokenHash: tokenHash(token), expiresAt: new Date(Date.now() + 3_600_000) });
+        t.after(() => Session.deleteOne({ _id: session._id }));
+        return { cookie: `token=${token}`, userId, sessionId: session._id };
+    }
+    const user = await signIn("User");
+    const reseller = await signIn("Reseller");
+    const admin = await signIn("Super Admin");
+    const publishedSpreadsheet = { publishedAt: new Date() };
+    const campaigns = [
+        { userId: accounts.User._id, status: "pending" },
+        { userId: accounts.User._id, status: "completed", publishedSpreadsheet },
+        { userId: accounts.Reseller._id, status: "scheduled" },
+        { userId: accounts.Reseller._id, status: "failed", publishedSpreadsheet },
+    ];
+    await Campaign.collection.insertMany(campaigns);
+    const remove = (actor, campaign) => request(`/api/campaigns/${campaign._id}`, { jar: actor, method: "DELETE" });
+
+    assert.equal((await remove(user, campaigns[0])).status, 403);
+    assert.equal((await remove(user, campaigns[1])).status, 403);
+    for (const campaign of campaigns) assert.equal((await remove(reseller, campaign)).status, 403);
+    assert.equal(await Campaign.countDocuments({ _id: { $in: campaigns.map(campaign => campaign._id) } }), campaigns.length);
+
+    assert.equal((await remove(admin, campaigns[0])).body.code, "CAMPAIGN_REPORT_REQUIRED");
+    assert.equal((await remove(admin, campaigns[1])).status, 200);
+    assert.equal(await Campaign.exists({ _id: campaigns[1]._id }), null);
+});
 
 test("one cookie identifies every tab, legacy Bearer tokens cannot override it, and login returns no ordinary token", async () => {
     const browser = await login("User");

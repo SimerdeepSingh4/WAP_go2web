@@ -35,9 +35,29 @@
 .filtering-input-panel [data-slot="card-header"],
 .filtering-input-panel [data-slot="card-content"] { padding: var(--filtering-panel-padding); }
 
+.filtering-input-panel [data-slot="card-header"] > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: .25rem .5rem;
+}
+
 .filtering-input-panel [data-slot="card-header"] :has(> [data-slot="card-title"]) {
+  display: contents;
+}
+
+.filtering-input-panel [data-slot="card-header"] [data-slot="card-title"] {
+  grid-area: 1 / 1;
   position: relative;
   padding-inline-start: 3rem;
+}
+
+.filtering-input-panel [data-slot="card-header"] [data-slot="card-description"] {
+  grid-area: 2 / 1 / auto / -1;
+  padding-inline-start: 3rem;
+}
+
+.filtering-input-panel [data-slot="card-header"] [data-slot="button"] {
+  grid-area: 1 / 2;
 }
 
 .filtering-input-panel [data-slot="card-title"] > svg,
@@ -218,6 +238,14 @@
   .filtering-history-toolbar { align-items: stretch; }
   .filtering-history-toolbar > :last-child { flex: 1 1 100%; width: 100%; }
   .filtering-credit-actions > [data-slot="button"] { min-height: 2.75rem; }
+}
+
+@container number-filtering (max-width: 22rem) {
+  .filtering-input-panel [data-slot="card-header"] > div { column-gap: .25rem; }
+  .filtering-input-panel [data-slot="card-header"] :is([data-slot="card-title"], [data-slot="card-description"]) { padding-inline-start: 0; }
+  .filtering-input-panel [data-slot="card-title"] { font-size: .875rem; }
+  .filtering-input-panel [data-slot="card-header"] :is([data-slot="card-title"], [data-slot="button"]) > svg { display: none; }
+  .filtering-input-panel [data-slot="card-header"] [data-slot="button"] { padding-inline: .375rem; font-size: .75rem; }
 }
 
 @container number-filtering (min-width: 47rem) {

@@ -72,9 +72,9 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isAdmin = user?.role === "Super Admin";
-  const isReseller = user?.role === "Reseller";
   const canManageCampaign = isAdmin || user?.role === "User";
   const canCancelCampaign = user?.role === "User";
+  const canDeleteCampaign = isAdmin && !user.isPreview;
 
   const [confirmFailure, setConfirmFailure] = useState(false);
   const [confirmCancelOpen, setConfirmCancelOpen] = useState(false);
@@ -91,8 +91,7 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
       queryClient.invalidateQueries({ queryKey: ["admin"] });
       queryClient.invalidateQueries({ queryKey: ["reseller"] });
       queryClient.invalidateQueries({ queryKey: ["user"] });
-      const returnPath = isAdmin ? "/admin/campaigns" : isReseller ? "/reseller/campaigns" : "/user/campaigns";
-      navigate(returnPath);
+      navigate("/admin/campaigns");
     },
     onError: (error) => {
       toast.add({ title: "Delete failed", description: error?.response?.data?.message || error.message, type: "error" });
@@ -531,19 +530,18 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
             </>
           )}
 
-          {/* Delete Campaign Button */}
-          {canManageCampaign && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => setConfirmDeleteOpen(true)}
-            disabled={isUpdating || deleteCampaignMutation.isPending}
-            className="h-8 gap-1.5 text-xs font-medium text-destructive border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-red-900/60 dark:hover:bg-red-950/40"
-          >
-            <Trash2 className="size-3.5" />
-            <span>Delete</span>
-          </Button>
+          {canDeleteCampaign && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => setConfirmDeleteOpen(true)}
+              disabled={isUpdating || deleteCampaignMutation.isPending}
+              className="h-8 gap-1.5 text-xs font-medium text-destructive border-red-200 hover:bg-red-50 hover:text-red-700 dark:border-red-900/60 dark:hover:bg-red-950/40"
+            >
+              <Trash2 className="size-3.5" />
+              <span>Delete</span>
+            </Button>
           )}
         </div>
       </div>
@@ -626,8 +624,9 @@ export default function CampaignDetailHeader({ campaign, base, id }) {
         </DialogContent>
       </Dialog>
 
-      {/* Confirm Delete Warning Dialog */}
-      <CampaignDeleteDialog campaign={campaign} mutation={deleteCampaignMutation} open={canManageCampaign && confirmDeleteOpen} onClose={() => setConfirmDeleteOpen(false)} />
+      {canDeleteCampaign && (
+        <CampaignDeleteDialog campaign={campaign} mutation={deleteCampaignMutation} open={confirmDeleteOpen} onClose={() => setConfirmDeleteOpen(false)} />
+      )}
 
       {/* Edit Schedule Dialog */}
       <Dialog open={canManageCampaign && editScheduleOpen} onOpenChange={setEditScheduleOpen}>

@@ -104,7 +104,7 @@ campaignRouter.patch(
     retryCreditController(updateCampaignMetrics, { walletIds: campaignWallets })
 );
 
-campaignRouter.delete("/:id", deleteCampaign);
+campaignRouter.delete("/:id", authorizeRoles("Super Admin"), blockInPreviewMode("Campaign deletion"), deleteCampaign);
 
 export default campaignRouter;
 

@@ -76,6 +76,7 @@ export const SocketProvider = ({ children, navigate }) => {
             // still refresh on actual socket reconnects so events missed while offline sync immediately.
             if (hasConnectedBefore && hadDisconnect) {
                 void queryClient.invalidateQueries({ queryKey: ["authUser"] });
+                void queryClient.invalidateQueries({ queryKey: ["platformSettings"] });
                 refreshNotifications();
                 refreshAccounts();
                 refreshSupport();
@@ -167,6 +168,7 @@ export const SocketProvider = ({ children, navigate }) => {
             queryClient.invalidateQueries({ queryKey: ["admin"] });
             queryClient.invalidateQueries({ queryKey: ["reseller"] });
         });
+        socket.on("PLATFORM_SETTINGS_CHANGED", () => queryClient.invalidateQueries({ queryKey: ["platformSettings"] }));
         for (const event of ["WHITE_LABEL_BRANDING_UPDATED", "WHITE_LABEL_ACCESS_UPDATED", "SUBDOMAIN_REQUEST_UPDATED"]) {
             socket.on(event, () => {
                 queryClient.invalidateQueries({ queryKey: ["authUser"] });

@@ -4,6 +4,9 @@ import { DEFAULT_MEDIA_UPLOAD_LIMITS, MAX_MEDIA_UPLOAD_MB } from "../../../share
 
 const schema = new mongoose.Schema({
     _id: { type: String, default: "platform" },
+    dashboardAnnouncement: { type: String, trim: true, maxlength: 240, default: "" },
+    campaignAnnouncement: { type: String, trim: true, maxlength: 240, default: "" },
+    filteringAnnouncement: { type: String, trim: true, maxlength: 240, default: "" },
     mediaUploadLimits: Object.fromEntries(Object.entries(DEFAULT_MEDIA_UPLOAD_LIMITS).map(([key, value]) => [key, {
         type: Number, default: value, min: 1, max: MAX_MEDIA_UPLOAD_MB,
     }])),

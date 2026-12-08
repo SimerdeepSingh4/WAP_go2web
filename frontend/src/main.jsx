@@ -10,27 +10,16 @@ import { initializeSessionState } from "./api/sessionToken";
 initializeTheme();
 initializeSessionState();
 
-// Auto-recover from stale deployment chunks (avoids "Failed to fetch dynamically imported module")
-window.addEventListener("vite:preloadError", (event) => {
-    event.preventDefault();
-    const reloadKey = "chunk_preload_reload";
-    const lastReload = Number(sessionStorage.getItem(reloadKey) || 0);
-    if (Date.now() - lastReload > 10000) {
-        sessionStorage.setItem(reloadKey, String(Date.now()));
-        window.location.reload();
+// Keep failed imports rejected so React receives the original error.
+const reloadKey = `chunk_preload_reload:${import.meta.url}`;
+window.addEventListener("vite:preloadError", () => {
+    try {
+        if (sessionStorage.getItem(reloadKey)) return;
+        sessionStorage.setItem(reloadKey, "1");
+    } catch {
+        return;
     }
-});
-
-window.addEventListener("error", (event) => {
-    const msg = event?.message || "";
-    if (msg.includes("dynamically imported module") || msg.includes("Failed to fetch dynamically imported")) {
-        const reloadKey = "chunk_preload_reload";
-        const lastReload = Number(sessionStorage.getItem(reloadKey) || 0);
-        if (Date.now() - lastReload > 10000) {
-            sessionStorage.setItem(reloadKey, String(Date.now()));
-            window.location.reload();
-        }
-    }
+    window.location.reload();
 });
 
 const queryClient = new QueryClient({

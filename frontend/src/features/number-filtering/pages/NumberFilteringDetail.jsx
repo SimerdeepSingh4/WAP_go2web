@@ -60,7 +60,7 @@ export default function NumberFilteringDetail({ id, base, admin }) {
                   {request.status !== "CLOSED" && (
                     <div className="flex items-center gap-2.5 p-3 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/70 dark:bg-amber-950/30 text-amber-900 dark:text-amber-200 text-xs font-medium">
                       <Clock className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-                      <span>It will take 30-45 minutes to complete and report will be generated and visible to you after that.</span>
+                      <span>Number filtering takes 3–4 hours. The report will appear here after completion.</span>
                     </div>
                   )}
                   <p className="text-sm text-muted-foreground">

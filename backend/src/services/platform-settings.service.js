@@ -1,6 +1,9 @@
 import platformSettings from "../models/platformSettings.model.js";
 
 export const DEFAULT_PLATFORM_SETTINGS = {
+    dashboardAnnouncement: "",
+    campaignAnnouncement: "",
+    filteringAnnouncement: "",
     dailyCampaignLimit: 5,
     campaignButtonRatePaisa: null,
     defaultRatePerMsg: 1,
@@ -22,6 +25,9 @@ export async function getPlatformSettingsDoc(session) {
     const doc = await query.lean();
     if (!doc) return { ...DEFAULT_PLATFORM_SETTINGS };
     return {
+        dashboardAnnouncement: doc.dashboardAnnouncement ?? "",
+        campaignAnnouncement: doc.campaignAnnouncement ?? "",
+        filteringAnnouncement: doc.filteringAnnouncement ?? "",
         dailyCampaignLimit: doc.dailyCampaignLimit ?? DEFAULT_PLATFORM_SETTINGS.dailyCampaignLimit,
         campaignButtonRatePaisa: doc.campaignButtonRatePaisa ?? null,
         defaultRatePerMsg: doc.defaultRatePerMsg ?? DEFAULT_PLATFORM_SETTINGS.defaultRatePerMsg,

@@ -1,10 +1,7 @@
 import CampaignReference from "@/features/campaigns/components/CampaignReference";
 import "@/features/campaigns/components/campaign-list.css";
-import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
-import { Plus, Eye, FileText, Trash2 } from "lucide-react";
-import CampaignDeleteDialog from "@/features/campaigns/components/CampaignDeleteDialog";
-import { useUserMutation } from "../hooks/useUser";
+import { Plus, Eye, FileText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import RowActionsMenu from "@/features/dashboard/components/RowActionsMenu";
 import { useUserQuery } from "../hooks/useUser";
@@ -17,8 +14,6 @@ function campaignResult(c) {
 }
 
 export default function Campaigns() {
-  const [campaignToDelete, setCampaignToDelete] = useState(null);
-  const deleteMutation = useUserMutation("deleteCampaign", "Campaign deleted successfully", () => setCampaignToDelete(null));
   const query = useUserQuery("campaigns");
   const [params, setParams] = useSearchParams();
   const search = params.get("search") || "";
@@ -62,7 +57,6 @@ export default function Campaigns() {
               actions={[
                 { label: "View Campaign", icon: Eye, to: `/user/campaigns/${c._id}` },
                 ...(published(c) ? [{ label: c.status === "failed" ? "View Failure Report" : "View Report", icon: FileText, to: `/user/campaigns/${c._id}/report` }] : []),
-                { label: "Delete Campaign", icon: Trash2, destructive: true, onClick: () => setCampaignToDelete(c) },
               ]}
             />
           ),
@@ -70,6 +64,5 @@ export default function Campaigns() {
       ]} />
     </QueryState>
     {params.get("campaign") && <ReadOnlyCampaignDetail id={params.get("campaign")} onClose={() => update("campaign", "")} />}
-    {campaignToDelete && <CampaignDeleteDialog campaign={campaignToDelete} mutation={deleteMutation} onClose={() => setCampaignToDelete(null)} />}
   </>;
 }

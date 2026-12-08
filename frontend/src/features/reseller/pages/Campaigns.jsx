@@ -1,13 +1,11 @@
 import CampaignReference from "@/features/campaigns/components/CampaignReference";
 import "@/features/campaigns/components/campaign-list.css";
-import { useState } from "react";
 import { useSearchParams, Link } from "react-router";
 import {
   MoreHorizontal,
   Eye,
   FileText,
   Plus,
-  Trash2,
   Image as ImageIcon,
   Video,
   MessageSquare,
@@ -16,7 +14,6 @@ import {
   Clock,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import CampaignDeleteDialog from "@/features/campaigns/components/CampaignDeleteDialog";
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -32,7 +29,7 @@ import {
   ClearFiltersButton,
   StatusBadge,
 } from "@/features/dashboard/components/shared";
-import { useResellerMutation, useResellerQuery } from "../hooks/useReseller";
+import { useResellerQuery } from "../hooks/useReseller";
 import {
   number,
   dateTime,
@@ -95,12 +92,6 @@ function formatSubmitted(value) {
 }
 
 export default function ResellerCampaigns({ reports = false }) {
-  const [campaignToDelete, setCampaignToDelete] = useState(null);
-  const deleteMutation = useResellerMutation(
-    "deleteCampaign",
-    "Campaign deleted successfully",
-    () => setCampaignToDelete(null)
-  );
   const query = useResellerQuery("campaigns");
   const [params, setParams] = useSearchParams();
   const search = params.get("search") || "";
@@ -254,13 +245,6 @@ export default function ResellerCampaigns({ reports = false }) {
                   {c.status === "failed" ? "View Failure Report" : "View Report"}
                 </DropdownMenuItem>
               )}
-              <DropdownMenuItem
-                className="text-destructive focus:text-destructive"
-                onClick={() => setCampaignToDelete(c)}
-              >
-                <Trash2 className="size-4 mr-2" />
-                Delete Campaign
-              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
         );
@@ -364,7 +348,6 @@ export default function ResellerCampaigns({ reports = false }) {
           }}
         />
       )}
-      {campaignToDelete && <CampaignDeleteDialog campaign={campaignToDelete} mutation={deleteMutation} onClose={() => setCampaignToDelete(null)} />}
     </>
   );
 }

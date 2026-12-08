@@ -13,6 +13,8 @@ export default function CampaignRecipientsInput({
   required = true,
   readOnly = false,
   fileInputRef,
+  fileAccept = ".csv,.txt",
+  fileUploadLabel = "Upload CSV / TXT",
   rawRecipients,
   onRawRecipientsChange,
   onRecipientsPaste,
@@ -41,7 +43,7 @@ export default function CampaignRecipientsInput({
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,.txt"
+            accept={fileAccept}
             onChange={(e) => onReadFile(e.target.files?.[0])}
             disabled={readOnly}
             className="hidden"
@@ -56,7 +58,7 @@ export default function CampaignRecipientsInput({
             className="h-8 text-xs gap-1.5"
           >
             <Upload className="size-3.5" />
-            Upload CSV / TXT
+            {fileUploadLabel}
           </Button>
         </>
       }

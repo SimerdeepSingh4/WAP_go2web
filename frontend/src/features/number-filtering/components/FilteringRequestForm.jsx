@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { ArrowLeft, ArrowRight, Clock, RotateCcw, Wallet, Zap } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,7 @@ import { useUserQuery } from "@/features/user/hooks/useUser";
 import { number } from "@/lib/format";
 import { MAX_FILTERING_ROWS, parseFilteringRows } from "../../../../../shared/numberFiltering.js";
 import { useSubmitFilteringRequest } from "../hooks/useNumberFiltering";
+import { readFilteringUpload } from "../lib/filteringUpload";
 
 export default function FilteringRequestForm({ base }) {
   const { user } = useAuth();
@@ -24,6 +25,9 @@ export default function FilteringRequestForm({ base }) {
   const wallet = balance.data?.wallet;
   const available = wallet?.creditBalances?.NUMBER_FILTERING?.available ?? 0;
   const [numbers, setNumbers] = useState("");
+  const [importing, setImporting] = useState(false);
+  const [uploadError, setUploadError] = useState("");
+  const fileInputRef = useRef(null);
   const [reviewOpen, setReviewOpen] = useState(false);
   const [rechargeOpen, setRechargeOpen] = useState(false);
   const parsed = useMemo(() => parseFilteringRows(numbers), [numbers]);
@@ -32,9 +36,28 @@ export default function FilteringRequestForm({ base }) {
   const hasInvalidRows = Boolean(parsed.error || parsed.invalidCount);
   const shortfall = balance.isSuccess && !hasInvalidRows && required > available;
   const neededQuantity = shortfall ? Math.max(1, required - available) : 5000;
-  const canSubmit = balance.isSuccess && !wallet?.isLocked && !hasInvalidRows && !shortfall && required > 0;
+  const canSubmit = balance.isSuccess && !wallet?.isLocked && !importing && !hasInvalidRows && !shortfall && required > 0;
   const showRecharge = balance.isSuccess && !wallet?.isLocked && (shortfall || available === 0);
   const showValidation = Boolean(numbers) && !parsed.error;
+
+  async function importNumbers(file) {
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    if (!file || importing || submission.isPending) return;
+    setImporting(true);
+    setUploadError("");
+    try {
+      const imported = await readFilteringUpload(file);
+      const combined = numbers && !/[\r\n]$/.test(numbers) ? `${numbers}\n${imported}` : numbers + imported;
+      const validation = parseFilteringRows(combined);
+      if (validation.error) throw new Error(validation.error);
+      setNumbers(combined);
+      toast.add({ title: "File added to your numbers", type: "success" });
+    } catch (error) {
+      setUploadError(error.message);
+    } finally {
+      setImporting(false);
+    }
+  }
 
   function submit() {
     if (!canSubmit || submission.isPending) return;
@@ -48,6 +71,7 @@ export default function FilteringRequestForm({ base }) {
 
   function resetDraft() {
     setNumbers("");
+    setUploadError("");
     setReviewOpen(false);
     submission.reset();
     toast.add({ title: "Filtering request cleared", type: "success" });
@@ -60,7 +84,7 @@ export default function FilteringRequestForm({ base }) {
         description="Enter your numbers, then review the credit charge before submitting."
         action={(
           <>
-            <Button type="button" variant="outline" disabled={!numbers || submission.isPending} onClick={resetDraft}><RotateCcw />Reset</Button>
+            <Button type="button" variant="outline" disabled={(!numbers && !uploadError) || importing || submission.isPending} onClick={resetDraft}><RotateCcw />Reset</Button>
             <Button nativeButton={false} variant="outline" render={<Link to={`${base}/number-filtering`} />}><ArrowLeft />All requests</Button>
           </>
         )}
@@ -72,16 +96,21 @@ export default function FilteringRequestForm({ base }) {
         <div className="filtering-input-panel">
           <CampaignRecipientsInput
             title="Numbers to filter"
-            description={`Paste up to ${number(MAX_FILTERING_ROWS)} numbers per request.`}
+            description={`Paste or upload up to ${number(MAX_FILTERING_ROWS)} numbers.`}
             dataTour="number-filtering-input"
+            fileInputRef={fileInputRef}
+            fileAccept=".xlsx,.xls,.txt"
+            fileUploadLabel={importing ? "Importing…" : "Upload Excel / TXT"}
+            onReadFile={importNumbers}
             rawRecipients={numbers}
             onRawRecipientsChange={setNumbers}
             totalRecipients={parsed.rows.length}
             invalidCount={parsed.invalidCount}
             invalidEntries={parsed.invalidEntries}
             showValidation={showValidation}
-            readOnly={submission.isPending}
+            readOnly={importing || submission.isPending}
           />
+          {uploadError && <FormError message={uploadError} />}
           {parsed.error && <FormError message={parsed.error} />}
         </div>
         <section className="filtering-credit-panel" aria-labelledby="filtering-credits-heading">
@@ -152,7 +181,7 @@ export default function FilteringRequestForm({ base }) {
           </dl>
           <div className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 text-xs font-medium my-3">
             <Clock className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-            <span>Results are usually ready in 30–45 minutes.</span>
+            <span>Results are usually ready in 3–4 hours.</span>
           </div>
           {submission.isError && <FormError message={submission.error.message} />}
           <DialogFooter>

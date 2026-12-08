@@ -103,7 +103,7 @@ export default function CampaignReviewDialog({
           {!isAdmin && (
             <div className="flex items-center gap-2 p-2.5 rounded-lg bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-900/60 text-amber-900 dark:text-amber-200 text-xs font-medium mt-3">
               <Clock3 className="size-4 shrink-0 text-amber-600 dark:text-amber-400" />
-              <span>It will take 30-45 minutes to complete and report will be generated and visible to you after that.</span>
+              <span>Campaigns take 3–4 hours to complete. The report will be available after completion.</span>
             </div>
           )}
         </div>

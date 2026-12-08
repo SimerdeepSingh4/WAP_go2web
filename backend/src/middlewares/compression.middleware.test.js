@@ -104,7 +104,7 @@ test("createStaticGzipCache and createHtmlCacheResponder serve pre-gzipped asset
     t.after(() => fs.rm(tmpDir, { recursive: true, force: true }));
 
     const js = Array.from({ length: 500 }, (_, i) => `window.__k${i}=${i};`).join("");
-    const html = `<!doctype html><html><body>${"<p>ok</p>".repeat(300)}</body></html>`;
+    const html = `<!doctype html><html><script src="/assets/app-123.js"></script><body>${"<p>ok</p>".repeat(300)}</body></html>`;
     await fs.writeFile(path.join(tmpDir, "app-123.js"), js, "utf8");
     const htmlPath = path.join(tmpDir, "index.html");
     await fs.writeFile(htmlPath, html, "utf8");
@@ -135,6 +135,18 @@ test("createStaticGzipCache and createHtmlCacheResponder serve pre-gzipped asset
             assert.equal(pageRes.headers["content-encoding"], "gzip");
             assert.equal(pageRes.headers["cache-control"], "no-cache, no-store, must-revalidate");
             assert.equal(zlib.gunzipSync(pageRes.body).toString("utf8"), html);
+
+            const updatedHtml = html.replace("app-123.js", "app-456.js");
+            const updatePath = path.join(tmpDir, "next-index.html");
+            const originalStat = await fs.stat(htmlPath);
+            await fs.writeFile(updatePath, updatedHtml, "utf8");
+            await fs.utimes(updatePath, originalStat.atime, originalStat.mtime);
+            await fs.rename(updatePath, htmlPath);
+
+            const updatedPage = await requestRaw(`${base}/`);
+            assert.equal(updatedPage.status, 200);
+            assert.equal(updatedPage.headers["cache-control"], "no-cache, no-store, must-revalidate");
+            assert.equal(zlib.gunzipSync(updatedPage.body).toString("utf8"), updatedHtml);
         }
     );
 });

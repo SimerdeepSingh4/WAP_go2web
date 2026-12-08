@@ -45,6 +45,14 @@ export async function updatePlatformSettings(req, res) {
         } = req.body;
 
         const updates = {};
+        for (const field of ["dashboardAnnouncement", "campaignAnnouncement", "filteringAnnouncement"]) {
+            const message = req.body[field];
+            if (message === undefined) continue;
+            if (typeof message !== "string" || message.trim().length > 240) {
+                return res.status(400).json({ success: false, message: "Enter an announcement of up to 240 characters." });
+            }
+            updates[field] = message.trim();
+        }
 
         if (campaignButtonRatePaisa !== undefined) {
             if (campaignButtonRatePaisa !== null && !isButtonRatePaisa(campaignButtonRatePaisa)) {

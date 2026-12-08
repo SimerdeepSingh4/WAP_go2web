@@ -6,6 +6,7 @@ import Breadcrumbs from "@/components/navigation/Breadcrumbs";
 import { Suspense, useState } from "react";
 import { MotionConfig } from "motion/react";
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from "react-router";
+import DashboardAnnouncement from "./DashboardAnnouncement";
 import { LayoutDashboard, Megaphone, Users, Building2, Wallet, ReceiptText, Settings, LogOut, ChevronDown, PanelLeftClose, PanelLeftOpen, Bell, HelpCircle, ShieldCheck, ListFilter, X } from "lucide-react";
 import { useAuth } from "@/features/auth/hooks/useAuth";
 import { useMutation } from "@tanstack/react-query";
@@ -164,6 +165,12 @@ export default function DashboardLayout({ role }) {
     showReadOnlyNotice();
   }
   const base = rolePaths[role];
+  const section = pathname.slice(base.length + 1).split("/")[0];
+  const announcementField = {
+    "": "dashboardAnnouncement",
+    campaigns: "campaignAnnouncement",
+    "number-filtering": "filteringAnnouncement",
+  }[section];
   const auditLogEnabled = Boolean(user?.auditLogEnabled);
   const items = (navigation[role] || []).filter(([, path]) => path !== "/audit" || auditLogEnabled);
   const isSupportPage = pathname.startsWith(`${base}/support`);
@@ -279,6 +286,7 @@ export default function DashboardLayout({ role }) {
             </header>
             
             <AccountAccessBanner />
+            {(role === "Reseller" || role === "User") && announcementField && <DashboardAnnouncement key={announcementField} field={announcementField} />}
             {role === "Super Admin" && <ReconciliationBanner />}
             <CreditBalanceResult />
             <Breadcrumbs base={base} role={role} />

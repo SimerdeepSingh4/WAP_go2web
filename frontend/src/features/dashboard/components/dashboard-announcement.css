@@ -1,0 +1,47 @@
+.dashboard-announcement {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  width: 100%;
+  align-items: center;
+  gap: .75rem;
+  padding: .75rem 1rem;
+  font-size: 1.0625rem;
+  font-weight: 800;
+}
+
+.dashboard-announcement-viewport {
+  overflow: hidden;
+  container-type: inline-size;
+}
+
+.dashboard-announcement-scroll {
+  display: flex;
+  width: max-content;
+  animation: dashboard-announcement-scroll 20s linear infinite;
+}
+
+.dashboard-announcement-scroll > p {
+  flex: none;
+  min-width: 100cqw;
+  padding-inline-end: 3rem;
+  white-space: nowrap;
+}
+
+@keyframes dashboard-announcement-scroll {
+  to { transform: translateX(-50%); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-announcement-scroll {
+    width: auto;
+    display: block;
+    animation: none;
+  }
+  .dashboard-announcement-scroll > p {
+    min-width: 0;
+    padding-inline-end: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .dashboard-announcement-scroll > [aria-hidden="true"] { display: none; }
+}

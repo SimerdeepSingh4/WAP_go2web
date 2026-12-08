@@ -4,6 +4,17 @@ import Settings from "../models/platformSettings.model.js";
 import Wallet from "../models/wallet.model.js";
 import { getPlatformSettingsDoc, calculateDefaultAccountExpiry } from "./platform-settings.service.js";
 
+test("dashboard announcements default to hidden and round-trip as plain text", async t => {
+    const settings = new Settings();
+    assert.equal(settings.dashboardAnnouncement, "");
+    settings.dashboardAnnouncement = "  Service update  ";
+    await settings.validate();
+    t.mock.method(Settings, "findById", () => ({ lean: async () => settings.toObject() }));
+    assert.equal((await getPlatformSettingsDoc()).dashboardAnnouncement, "Service update");
+    settings.dashboardAnnouncement = "a".repeat(241);
+    await assert.rejects(settings.validate(), /dashboardAnnouncement/);
+});
+
 test("platform settings allow an unset button campaign rate and validate configured rates", async () => {
     const settings = new Settings();
     assert.equal(settings.campaignButtonRatePaisa, null);

@@ -1,4 +1,3 @@
-import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -103,21 +102,18 @@ export function createStaticGzipCache(rootDir, { cacheControl = "public, max-age
 export function createHtmlCacheResponder(htmlFilePath) {
     const absPath = path.resolve(htmlFilePath);
     let cached = null;
-    try {
-        const stat = fs.statSync(absPath);
-        const raw = fs.readFileSync(absPath);
-        cached = {
-            mtimeMs: stat.mtimeMs,
-            size: stat.size,
-            raw,
-            gzip: raw.length >= MIN_BYTES ? zlib.gzipSync(raw, { level: 6 }) : null,
-        };
-    } catch {
-        cached = null;
-    }
-    return function sendCachedHtml(req, res) {
-        if (!cached) return res.sendFile(absPath);
+    return async function sendCachedHtml(req, res) {
         res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
+        try {
+            const stat = await fsp.stat(absPath);
+            if (!cached || cached.stat.ino !== stat.ino || cached.stat.ctimeMs !== stat.ctimeMs
+                || cached.stat.mtimeMs !== stat.mtimeMs || cached.stat.size !== stat.size) {
+                const raw = await fsp.readFile(absPath);
+                cached = { stat, raw, gzip: raw.length >= MIN_BYTES ? zlib.gzipSync(raw, { level: 6 }) : null };
+            }
+        } catch {
+            return res.sendFile(absPath, { cacheControl: false });
+        }
         res.setHeader("Content-Type", "text/html; charset=utf-8");
         appendVary(res, "Accept-Encoding");
         const acceptsGzip = /\bgzip\b/i.test(String(req.headers["accept-encoding"] || ""));
