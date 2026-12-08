@@ -8,6 +8,7 @@ import { getSubdomainRequestNotification } from "@/features/notifications/lib/no
 import { syncPushAccount, clearPushOwner } from "@/features/notifications/services/push";
 import { clearCurrentSessionToken, getSessionRequestScope, isSessionRequestCurrent, isSessionControlInProgress } from "@/api/sessionToken";
 import { accountRestriction } from "../../../../../shared/accountAccess.js";
+import { PLATFORM_DOMAIN } from "../../../../../shared/subdomain.js";
 import { SocketContext } from "./socket-context";
 
 export const SocketProvider = ({ children, navigate }) => {
@@ -32,9 +33,13 @@ export const SocketProvider = ({ children, navigate }) => {
     useEffect(() => {
         if (!accountId) { void clearPushOwner().catch(() => {}); return; }
         const scope = getSessionRequestScope();
-        const socket = io(import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? "http://localhost:3000" : (typeof window !== "undefined" ? window.location.origin : "http://localhost:3000")), {
+        const backendUrl = import.meta.env.VITE_BACKEND_URL || (import.meta.env.DEV ? "http://localhost:3000" : window.location.origin);
+        const hostname = new URL(backendUrl, window.location.origin).hostname;
+        // The Hostinger proxy for the panel does not accept WebSocket upgrades.
+        const usePolling = hostname === PLATFORM_DOMAIN || hostname.endsWith(`.${PLATFORM_DOMAIN}`);
+        const socket = io(backendUrl, {
             auth: { token: scope.token, context: scope.context, accountId, sessionId: user.sessionId }, withCredentials: true,
-            transports: ["websocket", "polling"], reconnectionAttempts: Infinity,
+            transports: usePolling ? ["polling"] : ["websocket", "polling"], reconnectionAttempts: Infinity,
             reconnectionDelay: 1000, reconnectionDelayMax: 15000,
         });
         const refreshNotifications = () => queryClient.invalidateQueries({ queryKey: ["notifications", accountId] });

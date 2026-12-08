@@ -784,7 +784,7 @@ export default function Accounts({ role }) {
               value={status}
               onChange={(value) => update("status", value)}
               options={[
-                { value: "all", label: "All statuses" },
+                { value: "all", label: "All status" },
                 { value: "active", label: "Active" },
                 { value: "blocked", label: "Blocked" },
                 { value: "expired", label: "Expired" },
