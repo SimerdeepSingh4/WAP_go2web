@@ -13,7 +13,11 @@ export function usePlatformSettings() {
 export function useUpdatePlatformSettings(options = {}) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async (changes) => (await api.patch("/settings/platform", changes)).data,
+    mutationFn: async (changes) => {
+      const { data } = await api.patch("/settings/platform", changes);
+      options.verifySaved?.(data, changes);
+      return data;
+    },
     onSuccess: (data) => {
       client.setQueryData(queryKey, (previous) => ({ ...previous, ...data }));
       client.invalidateQueries({ queryKey });

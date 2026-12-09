@@ -5,6 +5,10 @@ import { getPlatformSettings, updatePlatformSettings } from "../controllers/plat
 
 const router = Router();
 router.use(protect);
+router.use("/platform", (_req, res, next) => {
+    res.set("Cache-Control", "private, no-store");
+    next();
+});
 router.get("/media-limits", getMediaUploadLimits);
 router.put("/media-limits", authorizeRoles("Super Admin"), blockInPreviewMode("Upload settings updates"), updateMediaUploadDefaults);
 router.get("/platform", getPlatformSettings);

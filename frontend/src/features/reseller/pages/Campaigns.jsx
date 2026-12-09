@@ -296,7 +296,7 @@ export default function ResellerCampaigns({ reports = false }) {
                     { value: "published", label: "Published" },
                   ]
                 : [
-                    { value: "all", label: "All statuses" },
+                    { value: "all", label: "All status" },
                     ...Object.entries(statusLabels)
                       .filter(([key]) => !["sent", "active", "blocked"].includes(key))
                       .map(([value, label]) => ({
