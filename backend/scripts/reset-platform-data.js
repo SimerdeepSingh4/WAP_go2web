@@ -5,9 +5,16 @@ import { v2 as cloudinary } from "cloudinary";
 import dotenv from "dotenv";
 import mongoose from "mongoose";
 
-const usage = `Usage:
-  node backend/scripts/reset-platform-data.js --db NAME [--env FILE] [--app-dir DIR] [--cloud-name NAME]
-  Add --apply --confirm "DELETE NAME" to perform the reset.
+const usage = `Preview from the repository root:
+  node backend/scripts/reset-platform-data.js --db NAME --env backend/.env
+
+Preview from backend/scripts:
+  node reset-platform-data.js --db NAME --env ../.env
+
+Replace NAME with the database name in MONGO_URI. Use the env file for the
+instance you intend to reset, or omit --env if MONGO_URI is already set.
+Add --apply --confirm "DELETE NAME" to perform the reset.
+Optional cleanup arguments: --app-dir DIR and --cloud-name NAME.
 
 The default is a read-only preview. Use the production application's working
 directory for --app-dir to also clear local uploads and private files. Use
@@ -145,7 +152,10 @@ async function main() {
         "app-dir": { type: "string" }, "cloud-name": { type: "string" },
         apply: { type: "boolean" }, confirm: { type: "string" },
     } });
-    if (values.help) { console.log(usage); return; }
+    if (values.help || process.argv.length === 2) {
+        console.log(usage);
+        return;
+    }
     if (!values.db || ["admin", "config", "local"].includes(values.db.toLowerCase())) {
         throw new Error(`An explicit application database name is required.\n\n${usage}`);
     }
@@ -168,7 +178,9 @@ async function main() {
     const client = new mongoose.mongo.MongoClient(mongoUri, { serverSelectionTimeoutMS: 10_000 });
     try {
         const db = client.db();
-        if (db.databaseName !== values.db) throw new Error("The database in MONGO_URI does not match --db.");
+        if (db.databaseName !== values.db) {
+            throw new Error(`MONGO_URI selects database "${db.databaseName}", but --db specifies "${values.db}". Check the environment and database name.`);
+        }
         await client.connect();
         const users = await inspectDatabase(db);
         const collections = await db.listCollections({ type: "collection" }, { nameOnly: true }).toArray();

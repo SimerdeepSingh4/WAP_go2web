@@ -260,7 +260,7 @@ export default function ResellerCampaigns({ reports = false }) {
         description={
           reports
             ? "Review campaign performance reports from your users."
-            : "View submissions and published results for your users."
+            : "View submissions and published result for your users."
         }
         action={
           !reports ? (

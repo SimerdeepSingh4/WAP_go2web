@@ -46,7 +46,7 @@ export default function Campaigns() {
           </>
         ) },
         { key: "credits", label: "Credits charged", className: "text-right", render: c => number(c.creditsDeducted) },
-        { key: "report", label: "Results", render: campaignResult },
+        { key: "report", label: "Result", render: campaignResult },
         { key: "created", label: "Submitted", sort: c => new Date(c.createdAt).getTime(), render: c => dateTime(c.createdAt) },
         {
           key: "actions",
