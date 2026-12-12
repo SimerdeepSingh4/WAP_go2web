@@ -34,7 +34,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
       const campaignText = getRepeatedCampaigns(row, campaignId, campaignsById)
         .map((c) => c.title)
         .join(" ");
-      return `${row.phoneNumber} ${row.note} ${campaignText}`.toLowerCase().includes(term);
+      return [row.phoneNumber, row.note, row.whitelist?.name, row.whitelist?.description, campaignText].join(" ").toLowerCase().includes(term);
     });
   }, [data, search, campaignId, campaignsById]);
   const pages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -60,6 +60,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
       await Promise.all([
         client.invalidateQueries({ queryKey: ["contact-folders"] }),
         client.invalidateQueries({ queryKey: ["admin"] }),
+        client.invalidateQueries({ queryKey: ["tracked-numbers"] }),
       ]);
     },
   });
@@ -72,10 +73,10 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
   return <aside aria-label="Repeated and tracked numbers" className="min-w-0 self-start border-t border-border pt-4 @min-[900px]:border-t-0 @min-[900px]:border-l @min-[900px]:pt-0 @min-[900px]:pl-5">
     <header className="flex min-h-16 items-center justify-between gap-2 py-3">
       <div>
-        <h2 className="text-sm font-semibold">Repeated numbers <span className="ml-1 font-normal tabular-nums text-muted-foreground">{data?.rows.length ?? ""}</span></h2>
+        <h2 className="text-sm font-semibold">Tracked numbers <span className="ml-1 font-normal tabular-nums text-muted-foreground">{data?.rows.length ?? ""}</span></h2>
         {data && <p className="mt-1 break-words text-[11px] text-muted-foreground">{data.totalUserCampaigns} submitted {data.totalUserCampaigns === 1 ? "campaign" : "campaigns"} by <span className="font-medium text-foreground">{data.username}</span></p>}
       </div>
-      <Link to="/admin/whitelist-numbers" className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline">Whitelist Numbers</Link>
+      <Link to={data?.whitelistFolderId ? `/admin/whitelist-numbers?folder=${data.whitelistFolderId}` : "/admin/whitelist-numbers"} className="shrink-0 text-[11px] text-muted-foreground hover:text-foreground hover:underline">Whitelist Numbers</Link>
     </header>
 
     <div className="flex items-center gap-1 border-b border-border pb-2">
@@ -115,7 +116,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
       </div>}
 
       <div className="flex items-center gap-2 border-b border-border py-2">
-        <input type="search" aria-label="Search tracked numbers" placeholder="Search numbers, campaigns, or notes" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }}
+        <input type="search" aria-label="Search tracked numbers" placeholder="Search numbers, names, or notes" value={search} onChange={(event) => { setSearch(event.target.value); setPage(0); }}
           className="h-7 min-w-0 flex-1 border-0 bg-transparent text-xs outline-none placeholder:text-muted-foreground focus-visible:underline" />
       </div>
       <div className="flex items-center justify-between border-b border-border py-2 text-[11px] text-muted-foreground">
@@ -137,6 +138,8 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
               <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground" title={`Appeared in ${row.campaignCount} of ${row.totalCampaigns} campaigns as of this submission`} aria-label={`Appeared in ${row.campaignCount} of ${row.totalCampaigns} campaigns as of this submission`}>{row.campaignCount}/{row.totalCampaigns}</span>
             </div>
             <TrackedNumberBadges row={row} ownerName={data.username} showRepeated={false} />
+            {row.whitelist?.name && <p className="mt-1 text-xs font-medium [overflow-wrap:anywhere]">{row.whitelist.name}</p>}
+            {row.whitelist?.description && <p className="mt-1 text-[11px] text-muted-foreground [overflow-wrap:anywhere]">{row.whitelist.description}</p>}
             {priorCampaigns.length > 0 && (
               <div className="mt-1.5 space-y-1">
                 <p className="text-[10px] font-medium text-muted-foreground">
@@ -183,7 +186,7 @@ export default function TrackedNumbersPanel({ campaignId, query, onLocate }) {
           </div>
         </li>;
       })}</ul>
-      {!rows.length && <p className="py-6 text-xs text-muted-foreground">{search ? "No matching numbers." : "No repeated or manually added numbers yet."}</p>}
+      {!rows.length && <p className="py-6 text-xs text-muted-foreground">{search ? "No matching numbers." : "No tracked numbers yet."}</p>}
       <footer className="flex items-center justify-between border-t border-border py-2 text-[11px] text-muted-foreground">
         <span>{filtered.length} numbers</span>
         <nav aria-label="Tracked number pagination" className="flex items-center gap-1"><Button size="icon-xs" variant="ghost" aria-label="Previous tracked numbers" disabled={currentPage === 0} onClick={() => setPage(currentPage - 1)}><ChevronLeft /></Button><span className="tabular-nums">{currentPage + 1}/{pages}</span><Button size="icon-xs" variant="ghost" aria-label="Next tracked numbers" disabled={currentPage >= pages - 1} onClick={() => setPage(currentPage + 1)}><ChevronRight /></Button></nav>

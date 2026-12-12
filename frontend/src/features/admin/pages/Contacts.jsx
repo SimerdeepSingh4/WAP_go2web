@@ -14,6 +14,7 @@ import { useSearchParams } from "react-router";
 import { useContactFolderPage, useContactFolderDetail } from "../hooks/useContactFolders";
 import ContactFolderEditor from "../components/ContactFolderEditor";
 import ContactFolderCard from "../components/ContactFolderCard";
+import { getContactDescription } from "../../../../../shared/contactDescription.js";
 
 export default function Contacts() {
   const queryClient = useQueryClient();
@@ -49,11 +50,15 @@ export default function Contacts() {
     search: searchQuery || undefined,
     ...(contactSort && { sortBy: contactSort.key, sortDirection: contactSort.direction === 1 ? "asc" : "desc" }),
   }, !showingFolders);
-  const deleteMutation = useAdminMutation("deleteContact", "Whitelist number removed", () => { setDeleting(null); queryClient.invalidateQueries({ queryKey: ["contact-folders"] }); });
+  const refreshWhitelist = () => {
+    queryClient.invalidateQueries({ queryKey: ["contact-folders"] });
+    queryClient.invalidateQueries({ queryKey: ["tracked-numbers"] });
+  };
+  const deleteMutation = useAdminMutation("deleteContact", "Whitelist number removed", () => { setDeleting(null); refreshWhitelist(); });
   const deleteFolderMutation = useAdminMutation("deleteFolder", "Folder deleted", () => {
     if (activeFolderId === deletingFolder?._id) setParams({});
     setDeletingFolder(null);
-    queryClient.invalidateQueries({ queryKey: ["contact-folders"] });
+    refreshWhitelist();
   });
 
   const contacts = contactsQuery.data?.contacts || contactsQuery.data?.data || [];
@@ -117,7 +122,7 @@ export default function Contacts() {
       setImportResult(response.data);
       if (response.data.summary?.group?.id) openFolder(response.data.summary.group.id);
       queryClient.invalidateQueries({ queryKey: ["admin"], predicate: ({ queryKey }) => queryKey[2] === "contacts" });
-      queryClient.invalidateQueries({ queryKey: ["contact-folders"] });
+      refreshWhitelist();
       toast.add({
         title: "Import completed",
         description: `Successfully imported ${response.data.summary?.importedCount || 0} whitelist numbers.`,
@@ -194,6 +199,11 @@ export default function Contacts() {
           </button>
         </div>
       ),
+    },
+    {
+      key: "description",
+      label: "Description",
+      render: (c) => <span className="block max-w-64 whitespace-normal text-xs text-muted-foreground [overflow-wrap:anywhere]">{getContactDescription(c.customFields) || "—"}</span>,
     },
     {
       key: "email",
@@ -292,13 +302,7 @@ export default function Contacts() {
               </span>
             )}
           </div>
-          <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">
-            {showingFolders
-              ? "Numbers saved by you, organized by campaign owner."
-              : activeFolder?.sourceUserId
-              ? `Saved numbers from ${folderTitle}'s campaigns.`
-              : "Saved whitelist numbers."}
-          </p>
+          {showingFolders && <p className="mt-0.5 text-xs sm:text-sm text-muted-foreground">Saved numbers organized by user or reseller account.</p>}
           {activeFolder?.contactLimit && <p className="mt-0.5 text-xs text-muted-foreground">Folder limit {number(activeFolder.contactLimit)} numbers</p>}
         </div>
 
@@ -385,9 +389,9 @@ export default function Contacts() {
           )}
         </div>
       </div>
-      {folderEditor && <ContactFolderEditor key={`${folderEditor}:${activeFolderId}`} folderOnly={folderEditor === "folder"} manualInput={folderEditor === "contacts"} initialFolderId={activeFolderId} onClose={() => setFolderEditor(null)} onSaved={(folder) => openFolder(folder._id)} />}
+      {folderEditor && <ContactFolderEditor key={`${folderEditor}:${activeFolderId}`} folderOnly={folderEditor === "folder"} initialFolderId={activeFolderId} onClose={() => setFolderEditor(null)} onSaved={(folder) => openFolder(folder._id)} />}
 
-      {showingFolders ? <QueryState query={foldersQuery} empty={!visibleFolders.length} emptyTitle={search ? "No matching folders" : "No saved folders yet"} emptyDescription={search ? "Try a user's name or a phone number." : "Save numbers from a campaign to create a folder named after that user."}>
+      {showingFolders ? <QueryState query={foldersQuery} empty={!visibleFolders.length} emptyTitle={search ? "No matching folders" : "No saved folders yet"} emptyDescription={search ? "Try a user's name or a phone number." : "Create a folder for a user or reseller, or save tracked numbers from a campaign."}>
         <section aria-label="Saved whitelist folders" className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,15rem),1fr))] gap-4 py-4">
           {visibleFolders.map((folder) => <ContactFolderCard key={folder._id} title={folder.sourceUserId?.username || folder.name}
             subtitle={folder.sourceUserId?.email || (folder.sourceUserId ? "Saved campaign numbers" : "Admin whitelist numbers")}
@@ -439,7 +443,7 @@ export default function Contacts() {
           <DialogHeader>
             <DialogTitle>Import Whitelist Numbers</DialogTitle>
             <DialogDescription>
-              Upload a <strong>.csv</strong> or <strong>.xlsx</strong> file. Columns like Name, Phone, Email, Company, and Tags are automatically detected.
+              Upload a <strong>.csv</strong> or <strong>.xlsx</strong> file. Include a Description column to label saved numbers.
             </DialogDescription>
           </DialogHeader>
 

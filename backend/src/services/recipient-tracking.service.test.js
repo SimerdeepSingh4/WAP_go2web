@@ -2,6 +2,7 @@ import test, { before, after } from "node:test";
 import assert from "node:assert/strict";
 import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
+import xlsx from "xlsx";
 import campaignModel from "../models/campaign.model.js";
 import userModel from "../models/user.model.js";
 import trackedNumberModel from "../models/trackedNumber.model.js";
@@ -9,10 +10,21 @@ import groupModel from "../models/group.model.js";
 import contactModel from "../models/contact.model.js";
 import { campaignTracking, trackingCampaign } from "./recipient-tracking.service.js";
 import { MAX_CONTACTS_PER_FOLDER, saveContactFolder, saveCampaignContactFolder } from "./contact-folder.service.js";
-import { getGroups, getGroupById, deleteGroup } from "../controllers/group.controller.js";
+import { createGroup, getGroups, getGroupById, deleteGroup } from "../controllers/group.controller.js";
 import { getContacts, createContact, deleteContact, importContactsFromFile, exportContactsToCSV } from "../controllers/contact.controller.js";
 import { normalizeTrackedPhone, parseTrackedPhones } from "../helpers/recipient-tracking.js";
 import { addTrackedNumbers, getTrackedNumbers, saveTrackedContacts, saveFolderContacts, updateTrackedNote } from "../controllers/recipient-tracking.controller.js";
+
+Object.assign(process.env, {
+    MONGO_URI: "mongodb://127.0.0.1/recipient-tracking-test",
+    JWT_SECRET: "recipient-tracking-test-secret",
+    REDIS_HOST: "127.0.0.1",
+    REDIS_PORT: "6379",
+    REDIS_PASSWORD: "test",
+    DOTENV_CONFIG_QUIET: "true",
+});
+
+const { exportCampaignRecipients } = await import("../controllers/campaign.controller.js");
 
 let mongo;
 const oid = () => new mongoose.Types.ObjectId();
@@ -220,6 +232,144 @@ test("campaign folders use stable user IDs, including concurrent saves and dupli
     assert.equal(new Set(sourceFolders.map((folder) => folder.sourceUserId.email)).size, 2);
     assert.equal(sourceFolders.find((folder) => String(folder.sourceUserId._id) === String(personA)).sourceUserId.resellerId.username, "Reseller Partner");
     assert(!sourceFolders.find((folder) => String(folder.sourceUserId._id) === String(personB)).sourceUserId.resellerId);
+});
+
+test("account-linked whitelist folders show saved names and descriptions on the first campaign", async () => {
+    const userId = oid(), resellerId = oid();
+    const username = "New account";
+    await userModel.collection.insertMany([
+        { _id: userId, username, email: "new-user@example.test", role: "User", resellerId },
+        { _id: resellerId, username, email: "new-reseller@example.test", role: "Reseller" },
+    ]);
+    const userFolder = await invoke(createGroup, { sourceUserId: String(userId) });
+    const resellerFolder = await invoke(createGroup, { sourceUserId: String(resellerId) });
+    assert.equal(userFolder.status, 201);
+    assert.equal(resellerFolder.status, 201);
+    const userFolderId = String(userFolder.body.data._id);
+    const resellerFolderId = String(resellerFolder.body.data._id);
+    assert.notEqual(userFolderId, resellerFolderId);
+    const reopened = await invoke(createGroup, { sourceUserId: String(userId) });
+    assert.equal(String(reopened.body.data._id), userFolderId);
+    assert.equal((await invoke(createGroup, { sourceUserId: String(admin._id) })).status, 404);
+    assert.equal((await invoke(createGroup, { sourceUserId: String(userId) }, { _id: resellerId, role: "Reseller" })).status, 403);
+
+    const matchedPhone = "919500010001", absentPhone = "919500010002", resellerPhone = "919500010003";
+    const added = await invoke(saveFolderContacts, { groupId: userFolderId, phoneNumbers: [matchedPhone], name: "Saved contact", description: "Primary contact" });
+    assert.equal(added.status, 200);
+    const uploaded = await invoke(importContactsFromFile, { groupId: userFolderId }, admin, undefined, undefined, {}, {
+        originalname: "whitelist.csv", buffer: Buffer.from(`Phone,Name,description\n${absentPhone},Backup contact,From the CSV\n`),
+    });
+    assert.equal(uploaded.status, 200);
+    const savedToReseller = await invoke(saveFolderContacts, { sourceUserId: String(resellerId), phoneNumbers: [resellerPhone], description: "Reseller contact" });
+    assert.equal(savedToReseller.status, 200);
+    assert.equal(String(savedToReseller.body.data.folder._id), resellerFolderId);
+
+    const userCampaign = { _id: oid(), userId, createdAt: new Date(), status: "pending", originalRecipients: [matchedPhone, resellerPhone] };
+    const resellerCampaign = { ...userCampaign, _id: oid(), userId: resellerId };
+    await campaignModel.collection.insertMany([userCampaign, resellerCampaign]);
+    const first = await invoke(getTrackedNumbers, {}, admin, String(userCampaign._id));
+    assert.equal(first.status, 200);
+    assert.equal(first.body.data.baseline, true);
+    assert.equal(first.body.data.whitelistFolderId, userFolderId);
+    assert.deepEqual(first.body.data.rows.map(({ phoneNumber, inCampaign, repeated, whitelist }) => ({ phoneNumber, inCampaign, repeated, whitelist })), [
+        { phoneNumber: matchedPhone, inCampaign: true, repeated: false, whitelist: { name: "Saved contact", description: "Primary contact" } },
+        { phoneNumber: absentPhone, inCampaign: false, repeated: false, whitelist: { name: "Backup contact", description: "From the CSV" } },
+    ]);
+    const otherAdmin = await invoke(getTrackedNumbers, {}, { _id: oid(), role: "Super Admin" }, String(userCampaign._id));
+    assert.equal(otherAdmin.body.data.whitelistFolderId, null);
+    assert.deepEqual(otherAdmin.body.data.rows, []);
+    const resellerView = await invoke(getTrackedNumbers, {}, admin, String(resellerCampaign._id));
+    assert.deepEqual(resellerView.body.data.rows.map((row) => [row.phoneNumber, row.whitelist.description]), [[resellerPhone, "Reseller contact"]]);
+
+    const repeatSave = await invoke(saveTrackedContacts, { phoneNumbers: [matchedPhone] }, admin, String(userCampaign._id));
+    assert.equal(repeatSave.status, 200);
+    assert.equal(repeatSave.body.data.skippedCount, 1);
+    assert.equal(String(repeatSave.body.data.folder._id), userFolderId);
+    assert.equal((await contactModel.findOne({ groupId: userFolderId, phoneNumber: matchedPhone })).customFields.get("Description"), "Primary contact");
+
+    const secondCampaign = { ...userCampaign, _id: oid(), createdAt: new Date(userCampaign.createdAt.getTime() + 1), originalRecipients: [`+${matchedPhone}`, absentPhone] };
+    const thirdCampaign = { ...secondCampaign, _id: oid(), createdAt: new Date(userCampaign.createdAt.getTime() + 2), originalRecipients: [matchedPhone] };
+    await campaignModel.collection.insertMany([secondCampaign, thirdCampaign]);
+    const third = await invoke(getTrackedNumbers, {}, admin, String(thirdCampaign._id));
+    assert.equal(third.status, 200);
+    assert.deepEqual(third.body.data.rows.map(({ phoneNumber, campaignCount, campaignIds, inCampaign, repeated, whitelist }) => ({ phoneNumber, campaignCount, campaignIds, inCampaign, repeated, whitelist })), [
+        { phoneNumber: matchedPhone, campaignCount: 3, campaignIds: [thirdCampaign, secondCampaign, userCampaign].map((campaign) => String(campaign._id)), inCampaign: true, repeated: true, whitelist: { name: "Saved contact", description: "Primary contact" } },
+        { phoneNumber: absentPhone, campaignCount: 1, campaignIds: [String(secondCampaign._id)], inCampaign: false, repeated: false, whitelist: { name: "Backup contact", description: "From the CSV" } },
+    ]);
+});
+
+test("completed legacy campaigns show current whitelist numbers saved in older named folders", async () => {
+    const userId = oid(), legacyFolderId = oid();
+    const matchedPhone = "919500020001", whitelistOnly = "919500020002";
+    const oldCampaign = { _id: oid(), userId, status: "completed", createdAt: new Date("2024-02-02T09:00:00Z"), recipients: [{ phoneNumber: `+${matchedPhone}` }] };
+    const earlierCampaign = { ...oldCampaign, _id: oid(), createdAt: new Date("2024-02-01T09:00:00Z") };
+    await userModel.collection.insertOne({ _id: userId, username: "Legacy account [A]", email: "legacy-whitelist@example.test", role: "User" });
+    await campaignModel.collection.insertMany([earlierCampaign, oldCampaign]);
+    const read = () => invoke(getTrackedNumbers, {}, admin, String(oldCampaign._id));
+    assert.equal((await read()).body.data.rows[0].whitelist, undefined);
+
+    await groupModel.create({ _id: legacyFolderId, userId: admin._id, name: "legacy account [A]", description: "Imported numbers" });
+    await contactModel.create([
+        { userId: admin._id, groupId: legacyFolderId, phoneNumber: matchedPhone, name: "Original label" },
+        { userId: admin._id, groupId: legacyFolderId, phoneNumber: whitelistOnly, name: "Added after the campaign" },
+    ]);
+    const legacy = (await read()).body.data;
+    assert.equal(legacy.whitelistFolderId, String(legacyFolderId));
+    assert.equal(legacy.rows[0].whitelist.name, "Original label");
+    assert.equal(legacy.rows[0].campaignCount, 2);
+    assert.equal(legacy.rows[0].repeated, true);
+    assert.equal(legacy.rows[1].phoneNumber, whitelistOnly);
+    assert.equal(legacy.rows[1].inCampaign, false);
+
+    // A linked folder may already exist from before legacy folders could be found.
+    const linkedFolder = await groupModel.create({ userId: admin._id, sourceUserId: userId, name: "Account whitelist", description: "Linked numbers" });
+    await contactModel.create({ userId: admin._id, groupId: linkedFolder._id, phoneNumber: `+${matchedPhone}`, name: "Updated label" });
+    const merged = (await read()).body.data;
+    assert.equal(merged.whitelistFolderId, String(linkedFolder._id));
+    assert.deepEqual(merged.rows.map((row) => [row.phoneNumber, row.whitelist.name]), [
+        [matchedPhone, "Updated label"], [whitelistOnly, "Added after the campaign"],
+    ]);
+
+    await userModel.collection.insertOne({ _id: oid(), username: "LEGACY ACCOUNT [A]", email: "ambiguous-whitelist@example.test", role: "Reseller" });
+    const ambiguous = (await read()).body.data;
+    assert.deepEqual(ambiguous.rows.map((row) => row.phoneNumber), [matchedPhone]);
+    assert.equal(ambiguous.rows[0].whitelist.name, "Updated label");
+});
+
+test("admin recipients Excel has a filterable Whitelisted column for the campaign account", async () => {
+    const userId = oid(), campaignId = oid();
+    const username = "Excel whitelist";
+    const linkedPhone = "919500030001", legacyPhone = "919500030002", otherAccountPhone = "919500030003", outsideCampaign = "919500030004";
+    const submitted = [`+${linkedPhone}`, legacyPhone, otherAccountPhone];
+    await userModel.collection.insertOne({ _id: userId, username, email: "excel-whitelist@example.test", role: "User" });
+    await campaignModel.collection.insertOne({ _id: campaignId, userId, status: "completed", recipients: submitted.map((phoneNumber) => ({ phoneNumber })) });
+    const [linked, legacy, foreign] = await groupModel.create([
+        { userId: admin._id, sourceUserId: userId, name: "Linked whitelist", description: "Linked contacts" },
+        { userId: admin._id, name: username, description: "Legacy contacts" },
+        { userId: admin._id, sourceUserId: otherOwnerId, name: "Another whitelist", description: "Another account's contacts" },
+    ]);
+    await contactModel.create([
+        { userId: admin._id, groupId: linked._id, phoneNumber: linkedPhone },
+        { userId: admin._id, groupId: legacy._id, phoneNumber: legacyPhone },
+        { userId: admin._id, groupId: foreign._id, phoneNumber: otherAccountPhone },
+        { userId: admin._id, groupId: linked._id, phoneNumber: outsideCampaign },
+    ]);
+
+    const exported = await invoke(exportCampaignRecipients, {}, admin, String(campaignId));
+    assert.equal(exported.status, 200);
+    const worksheet = xlsx.read(exported.body, { type: "buffer" }).Sheets.Recipients;
+    assert.equal(worksheet["!autofilter"].ref, "A1:E4");
+    assert.deepEqual(xlsx.utils.sheet_to_json(worksheet, { header: 1 }), [
+        ["#", "Phone Number", "Status", "Category", "Whitelisted"],
+        [1, submitted[0], "Awaiting report", "Submitted", "Yes"],
+        [2, submitted[1], "Awaiting report", "Submitted", "Yes"],
+        [3, submitted[2], "Awaiting report", "Submitted", "No"],
+    ]);
+
+    const ownerExport = await invoke(exportCampaignRecipients, {}, { role: "User", _id: userId }, String(campaignId));
+    assert.equal(ownerExport.status, 200);
+    const ownerSheet = xlsx.read(ownerExport.body, { type: "buffer" }).Sheets.Recipients;
+    assert.deepEqual(xlsx.utils.sheet_to_json(ownerSheet, { header: 1 })[0], ["#", "Phone Number", "Status", "Category"]);
 });
 
 test("drafts are not counted and an empty immutable upload never falls back to edited recipients", async () => {

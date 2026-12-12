@@ -7,7 +7,7 @@ import { getAccountOptions } from "@/features/accounts/services/accountPicker.ap
 import { SearchResultsSkeleton } from "@/components/ui/page-skeletons";
 import "./account-picker.css";
 
-export default function AccountPicker({ id, label, value, onChange, options, disabled, accountSearch, invalid, describedBy }) {
+export default function AccountPicker({ id, label, value, onChange, options, selectedOption, disabled, accountSearch, invalid, describedBy }) {
   const { user } = useAuth();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
@@ -25,17 +25,17 @@ export default function AccountPicker({ id, label, value, onChange, options, dis
   });
   const waiting = search.trim() !== debounced || query.isFetching;
   const ownId = String(user?.id || user?._id || "");
-  const special = options.filter(option => !/^[a-f\d]{24}$/i.test(String(option.value)) || String(option.value) === ownId);
-  const allowed = new Set(options.map(option => String(option.value)));
-  const results = (waiting ? [] : query.data?.users || []).filter(account => allowed.has(String(account._id))).map(account => ({
+  const special = options?.filter(option => !/^[a-f\d]{24}$/i.test(String(option.value)) || String(option.value) === ownId) || [];
+  const allowed = options && new Set(options.map(option => String(option.value)));
+  const results = (waiting ? [] : query.data?.users || []).filter(account => !allowed || allowed.has(String(account._id))).map(account => ({
     value: account._id,
     label: account.username,
     description: [account.companyName, account.email, account.phone].filter(Boolean).join(" · "),
     role: account.role,
   }));
   const visible = [...special, ...results];
-  const selected = options.find(option => String(option.value) === String(value)) || null;
-  return <Combobox.Root items={visible} filteredItems={visible} value={selected} isItemEqualToValue={(a, b) => a.value === b.value} onValueChange={option => { if (option) onChange(option.value); }} inputValue={search} onInputValueChange={setSearch} open={open} onOpenChange={next => { setOpen(next); if (!next) { setSearch(""); setDebounced(""); } }} disabled={disabled}>
+  const selected = (options ? options.find(option => String(option.value) === String(value)) : selectedOption) || null;
+  return <Combobox.Root items={visible} filteredItems={visible} value={selected} isItemEqualToValue={(a, b) => a.value === b.value} onValueChange={option => { if (option) onChange(option.value, option); }} inputValue={search} onInputValueChange={setSearch} open={open} onOpenChange={next => { setOpen(next); if (!next) { setSearch(""); setDebounced(""); } }} disabled={disabled}>
     <Combobox.Trigger id={id} aria-label={label} aria-invalid={invalid || undefined} aria-describedby={describedBy} className="account-picker-trigger" data-slot="select-trigger">
       <span>{selected?.label || "Select account"}</span><ChevronsUpDown aria-hidden="true" />
     </Combobox.Trigger>

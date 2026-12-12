@@ -34,10 +34,11 @@ export function buildTrackedNumberRows(
     totalCampaigns,
     submitted = true,
     campaignHits = new Map(),
+    whitelist = new Map(),
 ) {
     const phone = normalizeTrackedPhone(profilePhone);
     const manual = new Map(manualNumbers.map((entry) => [entry.phoneNumber, entry]));
-    const candidates = new Set([...currentNumbers, ...manual.keys(), ...(phone ? [phone] : [])]);
+    const candidates = new Set([...currentNumbers, ...manual.keys(), ...whitelist.keys(), ...(phone ? [phone] : [])]);
     return [...candidates].map((phoneNumber) => {
         const record = manual.get(phoneNumber);
         const inCampaign = currentNumbers.has(phoneNumber);
@@ -48,9 +49,10 @@ export function buildTrackedNumberRows(
             repeated: submitted && inCampaign && campaignCount >= 2,
             userPhone: phoneNumber === phone,
             manual: Boolean(record), note: record?.note || "",
+            whitelist: whitelist.get(phoneNumber),
             addedAt: record?.createdAt || null,
             campaignIds,
         };
-    }).filter((row) => row.repeated || row.userPhone || row.manual)
+    }).filter((row) => row.repeated || row.userPhone || row.manual || row.whitelist)
         .sort((a, b) => Number(b.userPhone) - Number(a.userPhone) || b.campaignCount - a.campaignCount || a.phoneNumber.localeCompare(b.phoneNumber));
 }

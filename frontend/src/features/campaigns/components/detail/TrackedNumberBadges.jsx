@@ -3,7 +3,7 @@ import { UserRound } from "lucide-react";
 import { getRepeatedCampaigns } from "./campaignRecipients.utils";
 
 export default function TrackedNumberBadges({ row, ownerName, campaignsById, currentCampaignId, showRepeated = true }) {
-  if (!row || (!showRepeated && !row.userPhone && !row.manual && row.inCampaign)) return null;
+  if (!row || (!showRepeated && !row.userPhone && !row.manual && !row.whitelist && row.inCampaign)) return null;
   const priorCampaigns = showRepeated && row.repeated ? getRepeatedCampaigns(row, currentCampaignId, campaignsById) : [];
   const extraCount = priorCampaigns.length > 1 ? priorCampaigns.length - 1 : 0;
 
@@ -30,6 +30,7 @@ export default function TrackedNumberBadges({ row, ownerName, campaignsById, cur
     )}
     {row.userPhone && <span className="inline-flex max-w-full items-start gap-1 rounded-md border border-blue-200 bg-blue-100/70 px-1.5 py-0.5 font-semibold text-blue-800 dark:border-blue-800 dark:bg-blue-900/40 dark:text-blue-200"><UserRound aria-hidden="true" className="mt-0.5 size-3 shrink-0" /><span className="min-w-0 break-words [overflow-wrap:anywhere]">{ownerName ? `${ownerName}’s own phone` : "Account owner’s phone"}</span></span>}
     {row.manual && <span>Manually added</span>}
+    {row.whitelist && <span className="font-medium text-emerald-700 dark:text-emerald-400">Whitelisted</span>}
     {!row.inCampaign && <span>Not in this campaign</span>}
   </span>;
 }

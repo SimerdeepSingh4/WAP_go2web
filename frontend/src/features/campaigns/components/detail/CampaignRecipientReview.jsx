@@ -13,7 +13,8 @@ export default function CampaignRecipientReview({ campaign }) {
     queryKey: ["tracked-numbers", user?._id || user?.id, campaign._id],
     enabled: isAdmin,
     queryFn: async ({ signal }) => (await api.get(`/campaigns/${campaign._id}/tracked-numbers`, { signal })).data.data,
-    staleTime: 10_000,
+    staleTime: 0,
+    refetchOnWindowFocus: true,
   });
   const trackedRows = useMemo(() => new Map((tracking.data?.rows || []).filter((row) => row.inCampaign).map((row) => [row.phoneNumber, row])), [tracking.data]);
   return <div className={isAdmin ? "@container min-w-0 border-t border-border" : "min-w-0"}><div className={isAdmin ? "grid min-w-0 grid-cols-1 items-start gap-5 @min-[900px]:grid-cols-[minmax(0,1fr)_340px]" : "min-w-0"}>

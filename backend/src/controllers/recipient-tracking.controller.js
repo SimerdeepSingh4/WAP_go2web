@@ -15,7 +15,8 @@ export async function getTrackedNumbers(req, res) {
     try {
         adminOnly(req);
         const campaign = await trackingCampaign(req.params.id);
-        return res.json({ success: true, data: await campaignTracking(campaign) });
+        res.setHeader("Cache-Control", "private, no-store");
+        return res.json({ success: true, data: await campaignTracking(campaign, req.user._id) });
     } catch (error) { return failure(res, error); }
 }
 
@@ -40,7 +41,7 @@ export async function saveTrackedContacts(req, res) {
         adminOnly(req);
         const campaign = await trackingCampaign(req.params.id);
         const numbers = parseTrackedPhones(req.body?.phoneNumbers);
-        const tracking = await campaignTracking(campaign);
+        const tracking = await campaignTracking(campaign, req.user._id);
         const allowed = new Set(tracking.rows.map((row) => row.phoneNumber));
         if (numbers.some((number) => !allowed.has(number))) throw Object.assign(new Error("Select numbers from this campaign's tracked list."), { statusCode: 400 });
         const data = await saveCampaignContactFolder(req.user._id, campaign.userId, tracking.username, numbers);
@@ -64,7 +65,7 @@ export async function updateTrackedNote(req, res) {
         if (typeof req.body?.note !== "string" || req.body.note.trim().length > 500) {
             throw Object.assign(new Error("Enter a note of up to 500 characters."), { statusCode: 400 });
         }
-        const tracking = await campaignTracking(campaign);
+        const tracking = await campaignTracking(campaign, req.user._id);
         if (!tracking.rows.some((row) => row.phoneNumber === phoneNumber)) {
             throw Object.assign(new Error("Choose a number from this user's tracked list."), { statusCode: 400 });
         }

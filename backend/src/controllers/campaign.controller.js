@@ -35,6 +35,8 @@ import { parseFutureCampaignTime, resolveCampaignSendingTime } from "../services
 import { getActivePurchaseRate, getEffectiveButtonCampaignRatePaisa, resolveSellerForBuyer } from "./credit-rate.controller.js";
 import { campaignCreditsForRefunds, campaignCreditsForRows } from "../../../shared/campaignCreditPricing.js";
 import { messageTextFromHtml } from "../helpers/message.helper.js";
+import { loadAccountWhitelist } from "../services/contact-folder.service.js";
+import { normalizeTrackedPhone } from "../helpers/recipient-tracking.js";
 
 const campaignPostingReference = (campaign, purpose, delta) => `campaign:${campaign._id}:${purpose}:${campaign.spreadsheetRevision || 0}:${new Date(campaign.updatedAt || campaign.createdAt || 0).getTime()}:${delta}`;
 
@@ -397,8 +399,19 @@ export const exportCampaignRecipients = async (req, res) => {
         const { campaign } = result;
 
         if (campaign.publishedSpreadsheet?.publishedAt) campaign.publishedSpreadsheet.rows = await loadSpreadsheetRows(campaign._id, "published");
+        const whitelist = req.user.role === "Super Admin" && !req.isPreview
+            ? (await loadAccountWhitelist(req.user._id, campaign.userId._id, campaign.userId.username)).whitelist
+            : null;
         const contacts = campaignContactRows(campaign);
-        const rows = [["#", "Phone Number", "Status", "Category"], ...contacts.map((row) => [row.rowNumber, row.phoneNumber, row.status === "pending_report" ? "Awaiting report" : row.status, row.kind === "invalid" ? "Invalid input" : row.kind === "duplicate" ? "Repeated entry" : "Submitted"] )];
+        const headers = ["#", "Phone Number", "Status", "Category"];
+        if (whitelist) headers.push("Whitelisted");
+        const rows = [headers, ...contacts.map((row) => {
+            const status = row.status === "pending_report" ? "Awaiting report" : row.status;
+            const category = row.kind === "invalid" ? "Invalid input" : row.kind === "duplicate" ? "Repeated entry" : "Submitted";
+            const values = [row.rowNumber, row.phoneNumber, status, category];
+            if (whitelist) values.push(whitelist.has(normalizeTrackedPhone(row.phoneNumber)) ? "Yes" : "No");
+            return values;
+        })];
 
         const workbook = xlsx.utils.book_new();
         const worksheet = xlsx.utils.aoa_to_sheet(rows);
@@ -408,10 +421,15 @@ export const exportCampaignRecipients = async (req, res) => {
             { wch: 16 },  // Status
             { wch: 24 }   // Category
         ];
+        if (whitelist) {
+            worksheet["!cols"].push({ wch: 16 });
+            worksheet["!autofilter"] = { ref: worksheet["!ref"] };
+        }
         xlsx.utils.book_append_sheet(workbook, worksheet, "Recipients");
         const buffer = xlsx.write(workbook, { type: "buffer", bookType: "xlsx" });
 
         const safeTitle = String(campaign.campaignTitle || "campaign").replace(/[^a-z0-9_-]+/gi, "-");
+        res.setHeader("Cache-Control", "private, no-store");
         res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         res.setHeader("Content-Disposition", `attachment; filename="${safeTitle}-recipients.xlsx"`);
         return res.send(buffer);

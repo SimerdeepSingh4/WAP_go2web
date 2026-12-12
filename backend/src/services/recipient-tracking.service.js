@@ -3,6 +3,7 @@ import campaignModel from "../models/campaign.model.js";
 import userModel from "../models/user.model.js";
 import trackedNumberModel from "../models/trackedNumber.model.js";
 import { buildTrackedNumberRows, normalizeTrackedPhone, submittedCampaignPhones } from "../helpers/recipient-tracking.js";
+import { loadAccountWhitelist } from "./contact-folder.service.js";
 
 function toCampaignSummary(campaign) {
     return {
@@ -20,12 +21,13 @@ export async function trackingCampaign(id) {
     return campaign;
 }
 
-export async function campaignTracking(campaign) {
+export async function campaignTracking(campaign, adminId) {
     const [owner, manual, totalUserCampaigns] = await Promise.all([
         userModel.findById(campaign.userId).select("username phone").lean(),
         trackedNumberModel.find({ userId: campaign.userId }).lean(),
         campaignModel.countDocuments({ userId: campaign.userId, status: { $ne: "draft" } }),
     ]);
+    const { whitelistFolderId, whitelist } = await loadAccountWhitelist(adminId, campaign.userId, owner?.username);
     const current = submittedCampaignPhones(campaign);
     const submitted = campaign.status !== "draft";
     const currentId = String(campaign._id);
@@ -34,7 +36,7 @@ export async function campaignTracking(campaign) {
     const allCampaignSummaries = new Map();
     if (submitted) allCampaignSummaries.set(currentId, toCampaignSummary(campaign));
 
-    const candidates = new Set([...current, ...manual.map((entry) => entry.phoneNumber), normalizeTrackedPhone(owner?.phone)]);
+    const candidates = new Set([...current, ...manual.map((entry) => entry.phoneNumber), ...whitelist.keys(), normalizeTrackedPhone(owner?.phone)]);
     let priorCount = 0;
     // A cursor bounds memory even for users with many large campaigns. The
     // compound userId/createdAt index limits the history scan to this user.
@@ -61,7 +63,7 @@ export async function campaignTracking(campaign) {
         if (matchedPrev) allCampaignSummaries.set(prevId, toCampaignSummary(previous));
     }
     const totalCampaigns = priorCount + Number(submitted);
-    const rows = buildTrackedNumberRows(current, counts, manual, owner?.phone, totalCampaigns, submitted, hits);
+    const rows = buildTrackedNumberRows(current, counts, manual, owner?.phone, totalCampaigns, submitted, hits, whitelist);
     const campaigns = {};
     for (const row of rows) {
         for (const cid of row.campaignIds) {
@@ -73,6 +75,7 @@ export async function campaignTracking(campaign) {
     return {
         userId: String(campaign.userId), username: owner?.username || "Campaign user",
         totalCampaigns, totalUserCampaigns, baseline: submitted && priorCount === 0, submitted,
+        whitelistFolderId,
         campaigns,
         rows,
     };

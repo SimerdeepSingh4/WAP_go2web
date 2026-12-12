@@ -2,7 +2,7 @@ import groupModel from "../models/group.model.js";
 import contactModel from "../models/contact.model.js";
 import userModel from "../models/user.model.js";
 import mongoose from "mongoose";
-import { MAX_CONTACTS_PER_FOLDER, writeContactFolder } from "../services/contact-folder.service.js";
+import { createAccountContactFolder, MAX_CONTACTS_PER_FOLDER, writeContactFolder } from "../services/contact-folder.service.js";
 
 const sourceUserPopulation = { path: "sourceUserId", select: "username email role resellerId", populate: { path: "resellerId", select: "username" } };
 
@@ -12,7 +12,13 @@ const sourceUserPopulation = { path: "sourceUserId", select: "username email rol
  */
 export const createGroup = async (req, res) => {
     try {
-        const { name, description } = req.body;
+        const { name, description, sourceUserId } = req.body;
+
+        if (sourceUserId !== undefined) {
+            if (req.user.role !== "Super Admin") return res.status(403).json({ success: false, message: "Only super admins can create account-linked whitelist folders." });
+            const group = await createAccountContactFolder(req.user._id, sourceUserId);
+            return res.status(201).json({ success: true, data: group });
+        }
 
         if (!name) {
             return res.status(400).json({
@@ -35,6 +41,7 @@ export const createGroup = async (req, res) => {
             data: group,
         });
     } catch (error) {
+        if (error.statusCode) return res.status(error.statusCode).json({ success: false, message: error.message });
         if (error.code === 11000) return res.status(409).json({ success: false, message: "A folder with this name already exists. Choose the existing folder or use another name." });
         console.error("CreateGroup error:", error);
         return res.status(500).json({
