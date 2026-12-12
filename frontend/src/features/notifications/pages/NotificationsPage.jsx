@@ -1,7 +1,7 @@
 import { useDeferredValue, useState } from "react";
 import { AnimatePresence } from "motion/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, Bell, CheckCheck, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
+import { Archive, Bell, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -49,7 +49,8 @@ function NotificationHistory() {
   const query = useNotifications({ page, limit: 20, unread: filter === "unread", archived: filter === "archived", category: category === "all" ? undefined : category, search: deferredSearch });
   const preferences = useNotificationPreferences();
   const action = useNotificationAction();
-  const operations = useQuery({ queryKey: ["notificationOperations"], queryFn: async () => (await api.get("/notifications/operations")).data, enabled: user.role === "Super Admin" && !user.isPreview, refetchInterval: 60000 });
+  const canManageDeliveries = user.role === "Super Admin" && !user.isPreview;
+  const operations = useQuery({ queryKey: ["notificationOperations"], queryFn: async () => (await api.get("/notifications/operations")).data, enabled: canManageDeliveries, refetchInterval: 60000 });
   const retry = useMutation({ mutationFn: () => api.post("/notifications/retry"), onSuccess: () => client.invalidateQueries({ queryKey: ["notificationOperations"] }), onError: (error) => toast.add({ title: error.message, type: "error" }) });
   const changeFilter = (value) => { setFilter(value); setPage(1); };
   const clearFilters = () => { setCategory("all"); setSearch(""); setFilter("all"); setPage(1); };
@@ -60,8 +61,6 @@ function NotificationHistory() {
         <div className="space-y-1.5"><div className="flex items-center gap-2.5"><h1 className="text-xl font-semibold tracking-tight sm:text-2xl">Notifications</h1>{query.data?.unreadCount > 0 && <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 dark:border-red-900 dark:bg-red-950/40 dark:text-red-300">{query.data.unreadCount} unread</span>}</div><p className="text-xs leading-5 text-muted-foreground">Stay up to date with your campaigns, credits and account.</p></div>
         <div data-tour="notification-actions" className="flex flex-wrap items-center gap-2"><Button type="button" size="sm" variant="outline" disabled={!query.data?.unreadCount || action.isPending || user.isPreview} onClick={() => action.mutate({ id: "all" })}><CheckCheck className="size-3.5" /> Mark all read</Button><Button type="button" size="sm" variant="outline" aria-label="Clear all notifications" title="Archive all inbox notifications" disabled={!(query.data?.inboxCount ?? (filter !== "archived" ? query.data?.pagination?.total : 0)) || action.isPending || user.isPreview} onClick={() => action.mutate({ id: "all", archived: true }, { onSuccess: () => setPage(1) })}><Archive className="size-3.5" />{action.isPending && action.variables?.archived && action.variables?.id === "all" ? "Clearing..." : "Clear all"}</Button></div>
       </header>
-
-      {operations.data && (operations.data.failedEvents > 0 || operations.data.failedPush > 0) && <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-foreground dark:border-amber-800 dark:bg-amber-950/30"><div className="space-y-1"><p className="font-medium">Some notifications need attention</p><p className="text-[11px]">{operations.data.failedEvents} events and {operations.data.failedPush} browser deliveries could not be delivered.</p></div><Button size="sm" variant="outline" onClick={() => retry.mutate()} disabled={retry.isPending}>Retry deliveries</Button></div>}
 
       <section className="overflow-hidden rounded-[28px] border border-border bg-muted/40 shadow-sm" aria-label="Notification history">
         <div className="flex items-center gap-5 border-b border-border px-4 sm:px-5" aria-label="Notification filter">{[["all", "All activity"], ["unread", "Unread"], ["archived", "Archived"]].map(([value, label]) => <button type="button" key={value} aria-pressed={filter === value} onClick={() => changeFilter(value)} className={"relative py-3.5 text-xs outline-none transition-colors focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 " + (filter === value ? "font-semibold text-amber-700 after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:rounded-t after:bg-amber-500 dark:text-amber-300" : "text-muted-foreground hover:text-foreground")}>{label}</button>)}</div>
@@ -89,6 +88,23 @@ function NotificationHistory() {
       </section>
       {preferences.data && <NotificationPreferences key={JSON.stringify(preferences.data)} preference={preferences.data} user={user} />}
       {preferences.isError && <p role="alert" className="text-xs text-destructive">Preferences could not be loaded. <button type="button" className="underline" onClick={() => preferences.refetch()}>Retry</button></p>}
+      {canManageDeliveries && operations.data && (operations.data.failedEvents > 0 || operations.data.failedPush > 0) && (
+        <details className="group overflow-hidden rounded-xl border border-border bg-card">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3.5 text-xs font-medium outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/30 sm:px-5 [&::-webkit-details-marker]:hidden">
+            Delivery status
+            <ChevronDown aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" />
+          </summary>
+          <div className="flex flex-wrap items-center justify-between gap-4 border-t border-border p-4 sm:p-5">
+            <dl className="space-y-1 text-xs">
+              <div className="flex gap-2"><dt className="text-muted-foreground">Failed events</dt><dd className="font-medium">{operations.data.failedEvents}</dd></div>
+              <div className="flex gap-2"><dt className="text-muted-foreground">Failed browser deliveries</dt><dd className="font-medium">{operations.data.failedPush}</dd></div>
+            </dl>
+            <Button type="button" size="sm" variant="outline" onClick={() => retry.mutate()} disabled={retry.isPending}>
+              {retry.isPending ? "Queueing retries…" : "Retry deliveries"}
+            </Button>
+          </div>
+        </details>
+      )}
     </div>
   );
 }
