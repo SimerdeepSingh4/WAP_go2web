@@ -380,6 +380,7 @@ export default function CampaignCategoryCards({ campaign }) {
     [customCards, cardOrder, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]
   );
   const [serverSnapshot, setServerSnapshot] = useState(currentSnapshot);
+  const importedBookmarks = useRef(false);
   const hasLocalEdits = currentSnapshot !== serverSnapshot;
   const [missingRows, setMissingRows] = useState([]);
   const [pendingReportAction, setPendingReportAction] = useState(null);
@@ -422,6 +423,33 @@ export default function CampaignCategoryCards({ campaign }) {
     });
     return () => { active = false; };
   }, [draftKey, campaign.customRecipientTabs, campaign.recipientCategoryLabels]);
+
+  useEffect(() => {
+    if (!draftReady || !savedCategories.isSuccess || importedBookmarks.current) return;
+    importedBookmarks.current = true;
+    const existing = [...allCards];
+    const additions = [];
+    for (const category of savedCategories.data || []) {
+      if (categoryNameError(category.name, existing)) continue;
+      const key = `custom_${Date.now()}_${additions.length}`;
+      const card = {
+        key,
+        label: category.name,
+        description: `Custom category with ${formatReportDeliveryStatus(category.status)} status and ${category.billing === "refund" ? "Refund" : "Keep Charged"} rule`,
+        defaultBilling: category.billing,
+        deliveryStatus: category.status,
+      };
+      additions.push({ card, category });
+      existing.push({ ...card, title: card.label });
+    }
+    if (!additions.length) return;
+    // Merge the asynchronously loaded account templates after the campaign draft is restored.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setCustomCards(previous => [...previous, ...additions.map(({ card }) => card)]);
+    setCardBillings(previous => ({ ...previous, ...Object.fromEntries(additions.map(({ card, category }) => [card.key, category.billing])) }));
+    setCardStatuses(previous => ({ ...previous, ...Object.fromEntries(additions.map(({ card, category }) => [card.key, category.status])) }));
+    setCardReasons(previous => ({ ...previous, ...Object.fromEntries(additions.map(({ card, category }) => [card.key, { ...category.reasons }])) }));
+  }, [draftReady, savedCategories.isSuccess, savedCategories.data, allCards]);
 
   useEffect(() => {
     if (!draftReady) return undefined;
