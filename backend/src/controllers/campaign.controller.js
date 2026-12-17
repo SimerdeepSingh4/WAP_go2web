@@ -398,7 +398,14 @@ export const exportCampaignRecipients = async (req, res) => {
         if (result.error) return res.status(result.error.status).json({ success: false, message: result.error.message });
         const { campaign } = result;
 
-        if (campaign.publishedSpreadsheet?.publishedAt) campaign.publishedSpreadsheet.rows = await loadSpreadsheetRows(campaign._id, "published");
+        if (campaign.publishedSpreadsheet?.publishedAt) {
+            const sheet = campaign.publishedSpreadsheet;
+            const storedRows = await loadSpreadsheetRows(campaign._id, "published");
+            const rows = storedRows.length ? storedRows : sheet.rows || [];
+            sheet.rows = rows.some(row => /X/.test(row.phoneNumber))
+                ? (await restorePublishedSheetPhones(campaign, { ...sheet, rows })).rows
+                : rows;
+        }
         const whitelist = req.user.role === "Super Admin" && !req.isPreview
             ? (await loadAccountWhitelist(req.user._id, campaign.userId._id, campaign.userId.username)).whitelist
             : null;
@@ -406,7 +413,7 @@ export const exportCampaignRecipients = async (req, res) => {
         const headers = ["#", "Phone Number", "Status", "Category"];
         if (whitelist) headers.push("Whitelisted");
         const rows = [headers, ...contacts.map((row) => {
-            const status = row.status === "pending_report" ? "Awaiting report" : row.status;
+            const status = row.status === "pending_report" ? "Awaiting report" : formatReportDeliveryStatus(row.status);
             const category = row.kind === "invalid" ? "Invalid input" : row.kind === "duplicate" ? "Repeated entry" : "Submitted";
             const values = [row.rowNumber, row.phoneNumber, status, category];
             if (whitelist) values.push(whitelist.has(normalizeTrackedPhone(row.phoneNumber)) ? "Yes" : "No");
@@ -500,7 +507,8 @@ export const downloadRecipientReport = async (req, res) => {
             const publishedMeta = campaign.publishedSpreadsheet?.toObject
                 ? campaign.publishedSpreadsheet.toObject()
                 : campaign.publishedSpreadsheet;
-            const restoredSheet = await restorePublishedSheetPhones(campaign, { ...publishedMeta, rows: loadedRows });
+            const rowsToExport = loadedRows.length ? loadedRows : publishedMeta.rows || [];
+            const restoredSheet = await restorePublishedSheetPhones(campaign, { ...publishedMeta, rows: rowsToExport });
             const sheet = maskNumbers ? maskSheetPhoneNumbers(restoredSheet) : restoredSheet;
             const { rows } = buildFormattedReportTable(sheet);
             const buffer = makeWorkbookBuffer(rows, "Campaign Report");
@@ -1280,7 +1288,7 @@ export const getCampaignById = async (req, res) => {
             const publishedMeta = campaign.publishedSpreadsheet;
             const sheetWithRows = {
                 columns: publishedMeta?.columns || [],
-                rows: loadedPublishedRows || [],
+                rows: loadedPublishedRows?.length ? loadedPublishedRows : publishedMeta.rows || [],
             };
             const restored = isSuperAdmin || !maskNumbers
                 ? await restorePublishedSheetPhones(campaign, sheetWithRows, storedDraft ?? undefined)
@@ -2289,6 +2297,14 @@ export const updateCampaignRecipientsManagement = async (req, res) => {
         }
         if (customTabs && Array.isArray(customTabs)) {
             campaign.customRecipientTabs = customTabs;
+        }
+        if (req.body.recipientCategoryOrder !== undefined) {
+            const order = req.body.recipientCategoryOrder;
+            const keys = new Set(Object.keys(reportCategoryTitles(campaign.customRecipientTabs)));
+            if (!Array.isArray(order) || order.length !== new Set(order).size || order.some(key => !keys.has(key))) {
+                throw reportError("Invalid recipient category order.");
+            }
+            campaign.recipientCategoryOrder = order;
         }
         if (deletedTabKeys && Array.isArray(deletedTabKeys)) {
             campaign.deletedTabKeys = deletedTabKeys;

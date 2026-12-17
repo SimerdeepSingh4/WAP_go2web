@@ -2,11 +2,12 @@ import { Pencil } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { number } from "@/lib/format";
 
-export default function ReportCategoryCard({ title, description, count, fieldId, onRename, renameDisabled, actions, controls, children }) {
+export default function ReportCategoryCard({ title, description, count, fieldId, onRename, renameDisabled, actions, controls, children, categoryKey, reorderHandle, dropTarget }) {
   return (
-    <section className="overflow-hidden rounded-xl border border-border bg-card" aria-labelledby={`${fieldId}-heading`}>
+    <section data-category-key={categoryKey} className={`overflow-hidden rounded-xl border border-border bg-card ${dropTarget ? "ring-2 ring-primary" : ""}`} aria-labelledby={`${fieldId}-heading`}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
         <div className="flex min-w-0 items-center gap-2">
+          {reorderHandle}
           <Button type="button" variant="ghost" size="icon-xs" disabled={renameDisabled} aria-label={`Rename ${title}`} title="Rename category"
             className="shrink-0 text-muted-foreground hover:text-foreground" onClick={onRename}><Pencil className="size-3" /></Button>
           <h3 id={`${fieldId}-heading`} className="wrap-anywhere text-sm font-medium text-foreground" title={description}>{title}</h3>

@@ -1,7 +1,7 @@
 import userModel from "../models/user.model.js";
 import Transaction from "../models/transaction.model.js";
 import { Notification, NotificationEvent, NotificationPreference, PushSubscription, PushDelivery } from "../models/notification.model.js";
-import { expiredNotificationFilter, formatNotification, getNotificationGroup, managesUser, maxNotificationsPerRecipient, mayReadNotification, nextNotificationExpiry, notificationAttentionFilter, notificationPriority, regularNotificationFilter, sameId } from "../helpers/notification-policy.js";
+import { deliveryFailureGroup, deliveryFailureTitle, expiredNotificationFilter, formatNotification, getNotificationGroup, managesUser, maxNotificationsPerRecipient, mayReadNotification, nextNotificationExpiry, notificationAttentionFilter, notificationPriority, regularNotificationFilter, sameId } from "../helpers/notification-policy.js";
 import { notifyUser } from "./socket.service.js";
 
 export async function notificationScope(user) {
@@ -9,7 +9,8 @@ export async function notificationScope(user) {
         recipientId: user._id,
         recipientRole: user.role,
         expiresAt: { $gt: new Date() },
-        groupKey: { $ne: `user:${user._id}:creation:account` },
+        groupKey: { $nin: [`user:${user._id}:creation:account`, deliveryFailureGroup] },
+        title: { $ne: deliveryFailureTitle },
     };
     if (user.role === "Reseller") {
         const children = await userModel.find({ role: "User", createdBy: user._id, resellerId: user._id }).select("_id").lean();
@@ -312,6 +313,7 @@ export async function deliverEvent(event) {
             version: notification.version,
         });
 
+        if (user.role !== "Super Admin") continue;
         const preference = await NotificationPreference.findOne({ userId: user._id }).lean();
         if (preference && !preference.pushCategories.includes(message.category)) continue;
         const subscriptions = await PushSubscription.find({ userId: user._id }).select("_id").lean();

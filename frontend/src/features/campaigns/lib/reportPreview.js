@@ -1,4 +1,4 @@
-import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, shouldMaskReportNumbers } from "../../../../../shared/campaignSpreadsheet.js";
+import { NO_REPORT_REASON, buildPublishedSheet, formatReportCreditStatus, formatReportDeliveryStatus, formatReportReason, reportRowStatus, maskSheetPhoneNumbers, normalizeCampaignReportDuplicates, shouldMaskReportNumbers } from "../../../../../shared/campaignSpreadsheet.js";
 import { failureReportSheet } from "../../../../../shared/campaignFailure.js";
 import { campaignCreditsForRefunds } from "../../../../../shared/campaignCreditPricing.js";
 
@@ -66,7 +66,7 @@ export function buildCampaignReportPreview(campaign) {
 
 export function summarizeReportOutcomes(rows, publishedRows) {
   const outcomeForRow = (row) => {
-    const status = formatReportDeliveryStatus(row.values?.status || row.status || "queued");
+    const status = formatReportDeliveryStatus(reportRowStatus(row));
     const credit = formatReportCreditStatus(row.values?.billingAction || row.billingAction || "keep");
     const reason = formatReportReason(row.values?.category, row);
     return { status, credit, reason: reason === NO_REPORT_REASON ? "" : reason };
@@ -85,7 +85,7 @@ export function summarizeReportOutcomes(rows, publishedRows) {
 
 export function countMissingFailureReasons(rows) {
   return rows.filter((row) => (
-    formatReportDeliveryStatus(row.values?.status || row.status) === "Failed"
+    formatReportDeliveryStatus(reportRowStatus(row)) === "Failed"
     && formatReportReason(row.values?.category, row) === NO_REPORT_REASON
   )).length;
 }

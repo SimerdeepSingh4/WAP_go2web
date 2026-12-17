@@ -17,6 +17,7 @@ import {
   formatReportColumnLabel,
   formatReportDeliveryStatus,
   formatReportReason,
+  reportRowStatus,
 } from "@campaign-sheet";
 
 const text = (value) => typeof value === "boolean" ? value ? "Yes" : "No" : String(value ?? "");
@@ -24,7 +25,7 @@ const rowReason = (row) => formatReportReason(row.values?.category, row);
 
 function ReportCell({ column, value, row }) {
   if (column.field === "status") {
-    return <span className="whitespace-nowrap text-foreground">{formatReportCellValue(column, value || "queued", row)}</span>;
+    return <span className="whitespace-nowrap text-foreground">{formatReportCellValue(column, value, row)}</span>;
   }
   if (column.field === "billingAction") {
     return <span className="whitespace-nowrap text-foreground">{formatReportCellValue(column, value, row)}</span>;
@@ -52,7 +53,7 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
     for (const row of sheet.rows) {
       const reason = rowReason(row);
       reasons.set(reason, (reasons.get(reason) || 0) + 1);
-      const status = String(row.status || "queued").toLowerCase();
+      const status = reportRowStatus(row);
       statuses.set(status, (statuses.get(status) || 0) + 1);
     }
     const total = sheet.rows.length;
@@ -63,7 +64,7 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
     const query = deferredSearch.trim().toLowerCase();
     const filtered = sheet.rows.filter((row) => {
       if (reasonFilter && rowReason(row) !== reasonFilter) return false;
-      if (deliveryStatus && String(row.status || "queued").toLowerCase() !== deliveryStatus) return false;
+      if (deliveryStatus && reportRowStatus(row) !== deliveryStatus) return false;
       if (!query) return true;
       if (String(row.rowNumber) === query.replace(/^#/, "")) return true;
       return sheet.columns.some((column) => {
@@ -71,7 +72,8 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
           const reason = rowReason(row);
           return reason !== NO_REPORT_REASON && reason.toLowerCase().includes(query);
         }
-        const rawValue = row.values[column.id];
+        const rawValue = row.values?.[column.id];
+        if (column.field === "status") return reportRowStatus(row).includes(query);
         return text(rawValue).toLowerCase().includes(query)
           || text(formatReportCellValue(column, rawValue, row)).toLowerCase().includes(query);
       });
@@ -79,8 +81,8 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
     if (sort) {
       const sortColumn = sheet.columns.find((column) => column.id === sort.id);
       filtered.sort((a, b) => {
-        const left = sortColumn ? formatReportCellValue(sortColumn, a.values[sort.id], a) : a.values[sort.id];
-        const right = sortColumn ? formatReportCellValue(sortColumn, b.values[sort.id], b) : b.values[sort.id];
+        const left = sortColumn ? formatReportCellValue(sortColumn, a.values?.[sort.id], a) : a.values?.[sort.id];
+        const right = sortColumn ? formatReportCellValue(sortColumn, b.values?.[sort.id], b) : b.values?.[sort.id];
         return text(left).localeCompare(text(right), undefined, { numeric: true }) * sort.direction;
       });
     }
@@ -156,7 +158,7 @@ export default function PublishedSpreadsheetReport({ campaign, base, isAdmin, em
         <p className="recipient-scroll-hint">Swipe sideways for more columns. Phone numbers stay in view.</p><div role="region" aria-label="Scrollable recipient report" tabIndex={0} className="recipient-table-scroll max-h-[min(60vh,560px)] overscroll-contain" aria-busy={search !== deferredSearch}>
           <table className="recipient-comparison recipient-report-table w-full border-separate border-spacing-0 text-left text-xs"><caption className="sr-only">Published recipient report. Row No. values stay the same when searching, filtering, and sorting.</caption>
             <thead className="sticky top-0 z-20"><tr><th scope="col" className="recipient-index sticky left-0 z-30 min-w-20 border-r border-b border-border bg-muted px-4 py-2.5 font-medium text-muted-foreground" title="Permanent row number">{REPORT_ROW_COLUMN_LABEL}</th>{sheet.columns.map((column) => <th key={column.id} scope="col" aria-sort={sort?.id === column.id ? sort.direction === 1 ? "ascending" : "descending" : "none"} className={`${column.field === "phoneNumber" ? "recipient-phone " : ""}border-b border-border bg-muted px-4 py-3 font-medium`} style={{ "--report-column-width": `${Math.min(column.width || 150, 260)}px` }}><button type="button" className={`flex w-full items-center justify-between gap-3 whitespace-nowrap text-left ${sort?.id === column.id ? "text-primary" : "text-muted-foreground hover:text-foreground"}`} onClick={() => { setSort({ id: column.id, direction: sort?.id === column.id ? -sort.direction : 1 }); setPage(0); }}>{formatReportColumnLabel(column)}{sort?.id === column.id ? sort.direction === 1 ? <ArrowUp className="size-3 shrink-0" /> : <ArrowDown className="size-3 shrink-0" /> : <ArrowUpDown className="size-3 shrink-0 opacity-50" />}</button></th>)}</tr></thead>
-            <tbody>{rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((row, index) => <tr key={row.rowNumber} className="group"><th scope="row" className={`recipient-index sticky left-0 z-10 border-r border-b border-border/60 px-4 py-3 font-mono text-[11px] font-normal text-muted-foreground bg-card group-hover:bg-muted`}>{row.rowNumber}</th>{sheet.columns.map((column) => <td key={column.id} className={`${column.field === "phoneNumber" ? "recipient-phone " : ""}border-b border-border/60 px-4 py-3 align-middle group-hover:bg-primary/[0.025] ${index % 2 ? "bg-muted/10" : "bg-card"}`}><ReportCell column={column} value={row.values[column.id]} row={row} /></td>)}</tr>)}
+            <tbody>{rows.slice(currentPage * pageSize, (currentPage + 1) * pageSize).map((row, index) => <tr key={row.rowNumber} className="group"><th scope="row" className={`recipient-index sticky left-0 z-10 border-r border-b border-border/60 px-4 py-3 font-mono text-[11px] font-normal text-muted-foreground bg-card group-hover:bg-muted`}>{row.rowNumber}</th>{sheet.columns.map((column) => <td key={column.id} className={`${column.field === "phoneNumber" ? "recipient-phone " : ""}border-b border-border/60 px-4 py-3 align-middle group-hover:bg-primary/[0.025] ${index % 2 ? "bg-muted/10" : "bg-card"}`}><ReportCell column={column} value={row.values?.[column.id]} row={row} /></td>)}</tr>)}
               {!rows.length && <tr><td colSpan={sheet.columns.length + 1} className="px-5 py-14 text-center"><div className="mx-auto mb-3 grid size-10 place-items-center rounded-full bg-muted text-muted-foreground"><Search className="size-4" /></div><p className="text-sm font-medium text-foreground">{filtered ? "No matching recipients" : "No recipient rows published"}</p><p className="mt-1 text-xs text-muted-foreground">{filtered ? "Try a different phone number, reason or message status." : "Published recipient details will appear here."}</p>{filtered && <Button variant="outline" size="sm" onClick={clearFilters} className="mt-4">Clear filters</Button>}</td></tr>}
             </tbody>
           </table>

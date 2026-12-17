@@ -1,3 +1,5 @@
+import { reportRowStatus } from "./campaignSpreadsheet.js";
+
 const keyOf = (value) => String(value ?? "").replace(/\D/g, "") || String(value ?? "").trim().toLowerCase();
 
 export function originalCampaignEntries(campaign) {
@@ -26,14 +28,19 @@ export function campaignContactRows(campaign) {
     const sheet = campaign.publishedSpreadsheet;
     const published = Boolean(sheet?.publishedAt);
     const byPhone = new Map();
+    const maskedByIndex = new Map();
     for (const row of sheet?.rows || []) {
+        if (/X/.test(row.phoneNumber)) {
+            maskedByIndex.set(Number(row.rowNumber), row);
+            continue;
+        }
         const key = keyOf(row.phoneNumber);
         if (!byPhone.has(key)) byPhone.set(key, []);
         byPhone.get(key).push(row);
     }
     return original.map((row) => {
-        const result = byPhone.get(keyOf(row.phoneNumber))?.shift();
-        return { ...row, status: !published ? "pending_report" : sheet.status === "failed" ? "failed" : result?.status || "queued" };
+        const result = maskedByIndex.get(row.rowNumber) ?? byPhone.get(keyOf(row.phoneNumber))?.shift();
+        return { ...row, status: !published ? "pending_report" : sheet.status === "failed" ? "failed" : reportRowStatus(result) };
     });
 }
 

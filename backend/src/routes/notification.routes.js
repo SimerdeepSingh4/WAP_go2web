@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { createHash } from "node:crypto";
 import mongoose from "mongoose";
-import { protect, blockInPreviewMode } from "../middlewares/auth.middleware.js";
+import { protect, authorizeRoles, blockInPreviewMode } from "../middlewares/auth.middleware.js";
 import { Notification, NotificationEvent, NotificationPreference, PushSubscription, PushDelivery } from "../models/notification.model.js";
 import { notificationScope, refreshCreditAllocationMessages } from "../services/notification.service.js";
 import { isAllowedPushEndpoint, notificationCategories } from "../helpers/notification-policy.js";
@@ -83,7 +83,8 @@ router.get("/", route(async (req, res) => {
 
 router.get("/preferences", route(async (req, res) => {
     const preference = await NotificationPreference.findOne({ userId: req.user._id }).lean();
-    res.json({ lowBalanceThreshold: preference?.lowBalanceThreshold ?? 100, pushCategories: preference?.pushCategories ?? notificationCategories, pushAvailable: pushConfigured(), publicKey: pushConfigured() ? process.env.VAPID_PUBLIC_KEY?.trim() || null : null });
+    const pushAvailable = req.user.role === "Super Admin" && pushConfigured();
+    res.json({ lowBalanceThreshold: preference?.lowBalanceThreshold ?? 100, pushCategories: preference?.pushCategories ?? notificationCategories, pushAvailable, publicKey: pushAvailable ? process.env.VAPID_PUBLIC_KEY?.trim() || null : null });
 }));
 
 router.use(blockInPreviewMode("Notification changes"));
@@ -121,7 +122,7 @@ router.patch("/:id", route(async (req, res) => {
     res.json({ success: true });
 }));
 
-router.post("/push", route(async (req, res) => {
+router.post("/push", authorizeRoles("Super Admin"), route(async (req, res) => {
     if (!pushConfigured()) return res.status(503).json({ message: "Browser push is not configured on the server yet." });
     const subscription = req.body.subscription;
     if (!subscription || typeof subscription.endpoint !== "string" || subscription.endpoint.length > 2048 || !isAllowedPushEndpoint(subscription.endpoint)) return res.status(400).json({ message: "Unsupported push service." });

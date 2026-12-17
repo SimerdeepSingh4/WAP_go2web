@@ -4,6 +4,7 @@ import mongoose from "mongoose";
 import { MongoMemoryReplSet } from "mongodb-memory-server";
 import xlsx from "xlsx";
 import campaignModel from "../models/campaign.model.js";
+import chunkModel from "../models/campaignSpreadsheet.model.js";
 import userModel from "../models/user.model.js";
 import trackedNumberModel from "../models/trackedNumber.model.js";
 import groupModel from "../models/group.model.js";
@@ -370,6 +371,30 @@ test("admin recipients Excel has a filterable Whitelisted column for the campaig
     assert.equal(ownerExport.status, 200);
     const ownerSheet = xlsx.read(ownerExport.body, { type: "buffer" }).Sheets.Recipients;
     assert.deepEqual(xlsx.utils.sheet_to_json(ownerSheet, { header: 1 })[0], ["#", "Phone Number", "Status", "Category"]);
+});
+
+test("recipients Excel preserves published outcomes for masked phones and repeated numbers", async () => {
+    const campaignId = oid();
+    const first = "919800000011", second = "919899999911";
+    await campaignModel.collection.insertOne({
+        _id: campaignId, userId: ownerId, status: "completed", spreadsheetRevision: 1,
+        originalRecipients: [first, first, second], recipients: [first, second].map(phoneNumber => ({ phoneNumber })),
+        publishedSpreadsheet: { publishedAt: new Date(), status: "completed" },
+    });
+    // Older spreadsheets placed repeated occurrences after the unique numbers.
+    const draft = [first, second, first].map((phoneNumber, i) => ({ rowNumber: i + 1, phoneNumber }));
+    await chunkModel.create([
+        { campaignId, kind: "draft", chunkIndex: 0, rows: draft },
+        { campaignId, kind: "published", chunkIndex: 0, rows: ["congestion", "sent", "failed"].map((status, i) => ({
+            rowNumber: i + 1, phoneNumber: "9198XXXXXX11", values: { status },
+        })) },
+    ]);
+    const exported = await invoke(exportCampaignRecipients, {}, { role: "User", _id: ownerId }, String(campaignId));
+    assert.equal(exported.status, 200);
+    const worksheet = xlsx.read(exported.body, { type: "buffer" }).Sheets.Recipients;
+    assert.deepEqual(xlsx.utils.sheet_to_json(worksheet, { header: 1 }).slice(1).map(row => row.slice(1, 3)), [
+        [first, "Congestion"], [first, "Failed"], [second, "Sent"],
+    ]);
 });
 
 test("drafts are not counted and an empty immutable upload never falls back to edited recipients", async () => {

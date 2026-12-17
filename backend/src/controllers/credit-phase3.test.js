@@ -623,18 +623,20 @@ test("Phase 3 — Campaign Debit and Report Refunds", async (t) => {
     });
     const customTabs = [...customRecipientTabs, ...cards];
     const recipientCategoryLabels = { custom_sent: "Sent to customer" };
+    const recipientCategoryOrder = ["custom_congestion", "duplicate", "custom_sent", "delivered", "wrong", "non_whatsapp"];
     const sentNote = "The message was sent. We don't know if it arrived yet.";
     const congestionNote = "The network was busy.";
     const recipientCategoryReasons = { custom_sent: { sent: sentNote }, custom_congestion: { congestion: congestionNote } };
     const saved = mockResponse();
     await updateCampaignRecipientsManagement({ user: superAdmin, params, body: {
-      entries, customTabs, recipientCategoryLabels, recipientCategoryReasons, excelColumns: null, spreadsheetRevision, saveMode: "draft",
+      entries, customTabs, recipientCategoryLabels, recipientCategoryReasons, recipientCategoryOrder, excelColumns: null, spreadsheetRevision, saveMode: "draft",
     } }, saved);
     assert.equal(saved.statusCode, 200, JSON.stringify(saved.body));
 
     const reloaded = mockResponse();
     await getCampaignById({ user: superAdmin, params, query: { view: "editor" } }, reloaded);
     const draft = reloaded.body.data;
+    assert.deepEqual(draft.recipientCategoryOrder, recipientCategoryOrder);
     assert.deepEqual(draft.customRecipientTabs.slice(-2).map(({ deliveryStatus }) => deliveryStatus), ["sent", "congestion"]);
     assert.equal(draft.recipientEntries.find(({ rowNumber }) => rowNumber === 1).status, "sent");
     assert.equal(draft.recipientEntries.find(({ rowNumber }) => rowNumber === 11).status, "congestion");

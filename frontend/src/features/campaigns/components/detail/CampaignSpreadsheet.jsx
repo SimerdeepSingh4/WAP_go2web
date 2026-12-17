@@ -7,13 +7,14 @@ import { Input } from "@/components/ui/input";
 import { toast } from "@/components/ui/toast";
 import {
   REPORT_ROW_COLUMN_LABEL,
+  REPORT_DELIVERY_STATUSES,
   columnLetter,
   createSheetEvaluator,
   formatReportCreditStatus,
   formatReportDeliveryStatus,
 } from "@campaign-sheet";
 
-const STATUSES = ["queued", "sent", "delivered", "read", "failed"];
+const STATUSES = ["queued", ...REPORT_DELIVERY_STATUSES, "read"];
 const display = (value) => typeof value === "boolean" ? value ? "Yes" : "No" : String(value ?? "");
 
 export default function CampaignSpreadsheet({ entries, columns, visibleRows, onChange, onColumnsChange, onRowsSelect, tabs, activeTab, scope, rate, revision, inputAudit }) {
@@ -72,7 +73,7 @@ export default function CampaignSpreadsheet({ entries, columns, visibleRows, onC
       return { ...row, phoneNumber };
     }
     if (col.field === "status") {
-      if (!STATUSES.includes(value.toLowerCase())) throw new Error("Choose queued, sent, delivered, read, or failed.");
+      if (!STATUSES.includes(value.toLowerCase())) throw new Error(`Choose a delivery status from: ${STATUSES.join(", ")}.`);
       return { ...row, status: value.toLowerCase() };
     }
     if (col.field === "category") {

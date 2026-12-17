@@ -26,9 +26,9 @@ export const SocketProvider = ({ children, navigate }) => {
     useEffect(() => {
         notificationRestriction.current = restriction;
         if (delegated) return;
-        if (!accountId || preview || restriction) void clearPushOwner().catch(() => {});
+        if (!accountId || !isAdmin || restriction) void clearPushOwner().catch(() => {});
         else void syncPushAccount(accountId).catch(() => {});
-    }, [accountId, preview, delegated, restriction]);
+    }, [accountId, isAdmin, delegated, restriction]);
 
     useEffect(() => {
         if (!accountId) { void clearPushOwner().catch(() => {}); return; }

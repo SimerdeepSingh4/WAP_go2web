@@ -45,10 +45,6 @@ async function finish(model, job, state, error) {
         error: error ? String(error.message || "Delivery failed").slice(0, 300) : null,
         ...(["done", "sent", "skipped"].includes(state) ? { expiresAt: retention() } : {}),
     }, $unset: { lease: "", lockUntil: "" } });
-    if (state === "failed" && !retry && job.kind !== "operations") {
-        const eventKey = `notification-delivery-failure:${new Date().toISOString().slice(0, 10)}`;
-        await NotificationEvent.updateOne({ eventKey }, { $setOnInsert: { kind: "operations", data: {} } }, { upsert: true });
-    }
 }
 
 export async function sendPush(job) {
@@ -59,7 +55,7 @@ export async function sendPush(job) {
     if (String(subscription.userId) !== String(job.userId)) return "skipped";
     const session = await sessionModel.findOne({ _id: subscription.sessionId, userId: job.userId, expiresAt: { $gt: new Date() } }).lean();
     const user = await userModel.findById(job.userId).lean();
-    if (!session || !user || user.status !== "active" || (user.expiresAt && new Date(user.expiresAt) <= new Date())) {
+    if (!session || user?.role !== "Super Admin" || user.status !== "active" || (user.expiresAt && new Date(user.expiresAt) <= new Date())) {
         await PushSubscription.deleteOne({ _id: subscription._id }); return "skipped";
     }
     if (!await canDeliverNotification(notification, user)) return "skipped";

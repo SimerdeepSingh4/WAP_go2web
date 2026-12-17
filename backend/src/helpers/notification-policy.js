@@ -1,6 +1,8 @@
 import { publicAccountIdentity } from "./account-identity.js";
 
 export const notificationCategories = ["campaigns", "credits", "accounts", "system"];
+export const deliveryFailureGroup = "operations:system:delivery-failure";
+export const deliveryFailureTitle = "Notification delivery needs attention";
 export const roleBase = (role) => role === "Super Admin" ? "/admin" : role === "Reseller" ? "/reseller" : "/user";
 
 const DAY_MS = 86_400_000;
@@ -59,6 +61,7 @@ export const sameId = (a, b) => Boolean(a && b && String(a._id || a) === String(
 export const managesUser = (viewer, subject) => viewer?.role === "Reseller" && subject?.role === "User" && sameId(subject.createdBy, viewer._id) && sameId(subject.resellerId, viewer._id);
 
 export function mayReadNotification(viewer, notification, subject) {
+    if (notification.groupKey === deliveryFailureGroup || notification.title === deliveryFailureTitle) return false;
     if (!sameId(viewer._id, notification.recipientId) || viewer.role !== notification.recipientRole) return false;
     if (viewer.role === "Super Admin" && ["transaction", "wallet"].includes(notification.itemType)) {
         if (subject?.role === "User" && subject?.resellerId) return false;
@@ -179,7 +182,7 @@ export function getNotificationGroup(event, changeField) {
 
     if (kind === "operations") {
         return {
-            groupKey: "operations:system:delivery-failure",
+            groupKey: deliveryFailureGroup,
             itemType: "system",
             itemId: "operations",
             changeType: "delivery",
@@ -431,7 +434,7 @@ export function formatNotification(event, viewer, subject, threshold = 100, part
         return result("accounts", title, body, `${base}/settings`);
     }
 
-    if (event.kind === "operations") return result("system", "Notification delivery needs attention", "Some deliveries exhausted their retries. Open the notification centre to inspect and retry them.", `${base}/notifications`);
+    if (event.kind === "operations") return null;
     return null;
 }
 

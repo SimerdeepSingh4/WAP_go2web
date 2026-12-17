@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect, useRef } from "react";
 import {
   Users,
+  Bookmark,
+  GripVertical,
   CheckCircle2,
   Copy,
   Check,
@@ -37,7 +39,7 @@ import {
 } from "@/components/ui/dialog";
 import { toast } from "@/components/ui/toast";
 import api from "@/api/client";
-import { useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "react-router";
 import { initialCampaignReportRows, originalCampaignEntries } from "../../../../../../shared/campaignContacts.js";
 import { BASE_COLUMNS, DEFAULT_REPORT_CATEGORY_LABELS, DEFAULT_REPORT_CATEGORY_TITLES, MAX_REPORT_REASON_LENGTH, NO_REPORT_REASON, REPORT_DELIVERY_STATUSES, formatReportDeliveryStatus, normalizeCampaignReportDuplicates, normalizeDuplicateRows, reportCategoryRole, reportCategoryRoles, shouldMaskReportNumbers } from "@campaign-sheet";
@@ -196,6 +198,23 @@ export default function CampaignCategoryCards({ campaign }) {
   const navigate = useNavigate();
   const { user } = useAuth();
   const adminId = user?.id || user?._id;
+  const savedCategoriesKey = ["saved-recipient-categories", adminId];
+  const savedCategories = useQuery({
+    queryKey: savedCategoriesKey,
+    enabled: Boolean(adminId),
+    queryFn: async () => (await api.get("/settings/recipient-categories")).data.categories,
+  });
+  const bookmark = useMutation({
+    mutationFn: async ({ category, removeId }) => {
+      if (removeId) await api.delete(`/settings/recipient-categories/${removeId}`);
+      else await api.put("/settings/recipient-categories", category);
+    },
+    onSuccess: async (_, { removeId }) => {
+      await queryClient.invalidateQueries({ queryKey: savedCategoriesKey });
+      toast.add({ title: removeId ? "Bookmark removed" : "Category saved for future campaigns", type: "success" });
+    },
+    onError: (error) => toast.add({ title: error.response?.data?.message || "Could not update the bookmark. Try again.", type: "error" }),
+  });
   const draftKey = `admin-report-cards:${adminId}:${campaign._id}`;
   const [draftReady, setDraftReady] = useState(false);
   const draftSaveTimer = useRef(null);
@@ -236,6 +255,8 @@ export default function CampaignCategoryCards({ campaign }) {
   );
 
   const [cardLabels, setCardLabels] = useState(campaign.recipientCategoryLabels || {});
+  const [cardOrder, setCardOrder] = useState(campaign.recipientCategoryOrder || []);
+  const [dropTarget, setDropTarget] = useState(null);
   // Keep explicit reasons from saved reports and older browser drafts.
   const [cardReasons, setCardReasons] = useState(campaign.recipientCategoryReasons);
   const [maskNumbers, setMaskNumbers] = useState(() => shouldMaskReportNumbers(campaign));
@@ -252,6 +273,21 @@ export default function CampaignCategoryCards({ campaign }) {
       defaultStatus: card.defaultStatus || card.deliveryStatus || ((card.defaultBilling || card.billingAction) === "refund" ? "failed" : "delivered"),
     }));
   }, [customCards, cardLabels]);
+  const orderedCards = useMemo(() => {
+    const rank = new Map(cardOrder.map((key, index) => [key, index]));
+    return [...allCards].sort((a, b) => (rank.get(a.key) ?? rank.size) - (rank.get(b.key) ?? rank.size));
+  }, [allCards, cardOrder]);
+  function moveCard(key, targetKey) {
+    const keys = orderedCards.map(card => card.key);
+    const from = keys.indexOf(key), to = keys.indexOf(targetKey);
+    if (from < 0 || to < 0 || from === to) return;
+    keys.splice(from, 1);
+    keys.splice(to, 0, key);
+    setCardOrder(keys);
+  }
+  function pointerTarget(event) {
+    return document.elementFromPoint(event.clientX, event.clientY)?.closest("[data-category-key]")?.dataset.categoryKey;
+  }
   const roles = useMemo(() => reportCategoryRoles(customCards, cardLabels), [customCards, cardLabels]);
   const duplicateKey = roles.duplicate?.key ?? null;
   const deliveredKey = roles.delivered?.key ?? null;
@@ -340,8 +376,8 @@ export default function CampaignCategoryCards({ campaign }) {
   });
 
   const currentSnapshot = useMemo(
-    () => JSON.stringify({ customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }),
-    [customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]
+    () => JSON.stringify({ customCards, cardOrder, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns }),
+    [customCards, cardOrder, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]
   );
   const [serverSnapshot, setServerSnapshot] = useState(currentSnapshot);
   const hasLocalEdits = currentSnapshot !== serverSnapshot;
@@ -353,6 +389,7 @@ export default function CampaignCategoryCards({ campaign }) {
     const saved = JSON.parse(serverSnapshot);
     window.clearTimeout(draftSaveTimer.current);
     setCustomCards(saved.customCards);
+    setCardOrder(saved.cardOrder || []);
     setCardLabels(saved.cardLabels);
     setCardReasons(saved.cardReasons);
     setCardBillings(saved.cardBillings);
@@ -370,6 +407,7 @@ export default function CampaignCategoryCards({ campaign }) {
       if (draft) {
         setCustomCards(draft.customCards || campaign.customRecipientTabs || []);
         setCardLabels(draft.cardLabels || campaign.recipientCategoryLabels || {});
+        if (Array.isArray(draft.cardOrder)) setCardOrder(draft.cardOrder);
         if (draft.cardReasons) setCardReasons(draft.cardReasons);
         setCardBillings(draft.cardBillings || {});
         if (draft.cardStatuses) setCardStatuses((prev) => ({ ...prev, ...draft.cardStatuses }));
@@ -394,11 +432,11 @@ export default function CampaignCategoryCards({ campaign }) {
     }
     draftSaveTimer.current = window.setTimeout(() => {
       draftStorageQueue.current = draftStorageQueue.current.then(() => (
-        writeCampaignDraft(draftKey, { customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns })
+        writeCampaignDraft(draftKey, { customCards, cardOrder, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns })
       )).catch(() => {});
     }, 250);
     return () => window.clearTimeout(draftSaveTimer.current);
-  }, [draftReady, draftKey, hasLocalEdits, customCards, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]);
+  }, [draftReady, draftKey, hasLocalEdits, customCards, cardOrder, cardLabels, cardReasons, cardBillings, cardStatuses, cardTexts, maskNumbers, excelColumns]);
 
   // Read-only all contacts text
   const allContactsText = useMemo(() => {
@@ -512,6 +550,7 @@ export default function CampaignCategoryCards({ campaign }) {
   const [newCatName, setNewCatName] = useState("");
   const [newCatBilling, setNewCatBilling] = useState("refund");
   const [newCatStatus, setNewCatStatus] = useState("failed");
+  const [selectedBookmark, setSelectedBookmark] = useState(null);
   const addCategoryButton = useRef(null);
   const categoryNameInput = useRef(null);
   const addedCategoryField = useRef(null);
@@ -522,6 +561,7 @@ export default function CampaignCategoryCards({ campaign }) {
     setNewCatName("");
     setNewCatBilling("refund");
     setNewCatStatus("failed");
+    setSelectedBookmark(null);
     setCreateCategoryModalOpen(true);
   };
 
@@ -546,6 +586,7 @@ export default function CampaignCategoryCards({ campaign }) {
     setCustomCards((prev) => [...prev, newCard]);
     setCardBillings((prev) => ({ ...prev, [key]: newCatBilling }));
     setCardStatuses((prev) => ({ ...prev, [key]: newCatStatus }));
+    if (selectedBookmark?.reasons) setCardReasons((prev) => ({ ...prev, [key]: { ...selectedBookmark.reasons } }));
     setCardTexts((prev) => ({ ...prev, [key]: "" }));
     addedCategoryField.current = `numbers-${key}`;
     setCreateCategoryModalOpen(false);
@@ -572,6 +613,7 @@ export default function CampaignCategoryCards({ campaign }) {
       setCardTexts((prev) => ({ ...prev, [catKey]: "" }));
     }
     setCustomCards((prev) => prev.filter((c) => c.key !== catKey));
+    setCardOrder(previous => previous.filter(key => key !== catKey));
     setCardReasons((prev) => prev && Object.hasOwn(prev, catKey)
       ? Object.fromEntries(Object.entries(prev).filter(([key]) => key !== catKey))
       : prev);
@@ -683,6 +725,7 @@ export default function CampaignCategoryCards({ campaign }) {
         entries: currentEntries,
         customTabs: customCards,
         recipientCategoryLabels: cardLabels,
+        recipientCategoryOrder: orderedCards.map(card => card.key),
         recipientCategoryReasons,
         maskReportNumbers: maskNumbers,
         saveMode,
@@ -829,19 +872,52 @@ export default function CampaignCategoryCards({ campaign }) {
             <Button ref={addCategoryButton} type="button" variant="outline" size="sm" onClick={handleOpenCreateCategory} disabled={isSaving}><Plus className="size-3.5" /> Add category</Button>
           </div>
         </div>
-        {allCards.map((card) => {
+        {orderedCards.map((card, index) => {
           const stat = cardStats[card.key];
           const isRefund = stat.billing === "refund";
           const statusColor = DELIVERY_STATUS_DETAILS[stat.status]?.color;
           const text = cardTexts[card.key] || "";
           const isCustom = card.key.startsWith("custom_");
           const { title } = card;
+          const saved = savedCategories.data?.find(item => item.name.toLowerCase() === title.toLowerCase());
+          const reasons = recipientCategoryReasons[card.key] || {};
+          const isBookmarked = Boolean(saved && saved.status === stat.status && saved.billing === stat.billing &&
+            REPORT_DELIVERY_STATUSES.every(status => (saved.reasons?.[status] || "") === (reasons[status]?.trim() || "")));
+          const bookmarkLabel = isBookmarked ? "Remove bookmark for " + title : "Save " + title + " for future campaigns";
           const fieldId = `numbers-${card.key}`;
           const hasIneligibleRefunds = categoriesWithIneligibleRefunds.has(card.key);
           const hasErrors = stat.errorCount > 0 || hasIneligibleRefunds;
           return <ReportCategoryCard key={card.key} title={title} description={card.description} count={stat.phoneNumbers.length} fieldId={fieldId}
+            categoryKey={card.key} dropTarget={dropTarget === card.key}
+            reorderHandle={<Button type="button" variant="ghost" size="icon-xs" disabled={!draftReady || isSaving}
+              className="touch-none cursor-grab text-muted-foreground active:cursor-grabbing"
+              aria-label={`Reorder ${title}, position ${index + 1} of ${orderedCards.length}. Use arrow keys to move.`}
+              title="Drag to reorder or use the arrow keys"
+              onPointerDown={event => {
+                if (!event.isPrimary || event.button !== 0) return;
+                event.currentTarget.setPointerCapture(event.pointerId);
+              }}
+              onPointerMove={event => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) setDropTarget(pointerTarget(event));
+              }}
+              onPointerUp={event => {
+                if (event.currentTarget.hasPointerCapture(event.pointerId)) moveCard(card.key, pointerTarget(event));
+                setDropTarget(null);
+              }}
+              onLostPointerCapture={() => setDropTarget(null)}
+              onKeyDown={event => {
+                const offset = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
+                if (!offset) return;
+                event.preventDefault();
+                moveCard(card.key, orderedCards[index + offset]?.key);
+              }}><GripVertical className="size-4" /></Button>}
             renameDisabled={isSaving} onRename={() => { setRenameCard(card.key); setRenameValue(title); }}
             actions={<>
+              {isCustom && <Button type="button" variant="ghost" size="icon-xs" aria-label={bookmarkLabel} title={bookmarkLabel}
+                aria-pressed={isBookmarked} disabled={bookmark.isPending || savedCategories.isLoading}
+                onClick={() => bookmark.mutate({ category: { name: title, status: stat.status, billing: stat.billing, reasons }, removeId: isBookmarked ? saved.id : undefined })}>
+                <Bookmark className={`size-3.5 ${isBookmarked ? "fill-current text-primary" : ""}`} />
+              </Button>}
               <Button type="button" variant="ghost" size="xs" onClick={() => handleCopyText(card.key, text, card.label)} disabled={!text.trim()} aria-label={"Copy " + title + " for Excel"}>{copiedCard === card.key ? <Check className="size-3" /> : <Copy className="size-3" />}{copiedCard === card.key ? "Copied" : "Copy"}</Button>
               {isCustom && <Button type="button" variant="ghost" size="icon-xs" onClick={() => handleDeleteCategory(card.key, card.label)} disabled={isSaving} aria-label={"Delete " + title} className="text-muted-foreground hover:text-destructive"><Trash2 className="size-3.5" /></Button>}
             </>}
@@ -962,6 +1038,21 @@ export default function CampaignCategoryCards({ campaign }) {
           </DialogHeader>
           <form className="flex min-h-0 flex-col" onSubmit={handleCreateCategory}>
             <div className="min-h-0 space-y-4 overflow-y-auto px-5 py-4">
+              {savedCategories.isError && <Button type="button" variant="outline" size="sm" onClick={() => savedCategories.refetch()}>Retry loading saved categories</Button>}
+              {savedCategories.data?.length > 0 && <label className="block space-y-2 text-xs font-semibold">
+                <span className="flex items-center gap-2"><Bookmark className="size-3.5" /> Saved categories</span>
+                <select className="h-10 w-full rounded-lg border border-input bg-background px-3" value={selectedBookmark?.id || ""}
+                  onChange={(event) => {
+                    const item = savedCategories.data.find(category => category.id === event.target.value);
+                    setSelectedBookmark(item);
+                    setNewCatName(item?.name || "");
+                    setNewCatStatus(item?.status || "failed");
+                    setNewCatBilling(item?.billing || "refund");
+                  }}>
+                  <option value="">Create a new category</option>
+                  {savedCategories.data.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+                </select>
+              </label>}
               <div className="space-y-2">
                 <label htmlFor="new-category-name" className="block text-xs font-semibold text-foreground">Category name</label>
                 <Input

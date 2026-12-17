@@ -14,10 +14,12 @@ Object.assign(process.env, {
 
 delete process.env.AUDIT_SIGNING_KEY;
 
-const { Notification, NotificationEvent, PushDelivery } = await import("../models/notification.model.js");
+const { Notification, NotificationEvent, PushDelivery, PushSubscription } = await import("../models/notification.model.js");
 const { default: User } = await import("../models/user.model.js");
 const {
     deliverEvent,
+    notificationScope,
+    canDeliverNotification,
     pruneRecipientNotifications,
     purgeOldNotifications,
     upsertRecipientNotification,
@@ -62,6 +64,23 @@ function makeNotificationDocs(recipientId, count, baseTimeMs) {
         };
     });
 }
+
+test("delivery retry warnings stay out of the inbox, archive, counts and push", async () => {
+    const admin = { _id: new mongoose.Types.ObjectId(), role: "Super Admin" };
+    const docs = makeNotificationDocs(admin._id, 3, Date.now()).map(doc => ({
+        ...doc, recipientRole: admin.role, managed: false,
+    }));
+    docs[0].groupKey = "operations:system:delivery-failure";
+    docs[1].title = "Notification delivery needs attention";
+    docs[1].archivedAt = new Date();
+    await Notification.collection.insertMany(docs);
+    const scope = await notificationScope(admin);
+    assert.equal(await Notification.countDocuments(scope), 1);
+    assert.equal(await Notification.countDocuments({ ...scope, archivedAt: { $ne: null } }), 0);
+    assert.equal(await canDeliverNotification(docs[0], admin), false);
+    assert.equal(await canDeliverNotification(docs[1], admin), false);
+    assert.equal(await canDeliverNotification(docs[2], admin), true);
+});
 
 test("pruneRecipientNotifications deletes oldest notifications first above cap and cleans push deliveries", async () => {
     const recipientId = new mongoose.Types.ObjectId();
@@ -231,5 +250,22 @@ test("upsertRecipientNotification and deliverEvent enforce NOTIFICATION_MAX_PER_
         assert.ok(await Notification.exists({ _id: refreshed._id }));
     } finally {
         delete process.env.NOTIFICATION_MAX_PER_USER;
+    }
+});
+
+test("only Super Admin browser subscriptions receive jobs for dashboard notifications", async () => {
+    const accounts = ["Super Admin", "Reseller", "User"].map((role, i) => ({
+        _id: new mongoose.Types.ObjectId(), role, username: `Push account ${i}`, email: `push-${i}@example.test`, status: "active",
+    }));
+    const [admin, reseller, user] = accounts;
+    Object.assign(user, { createdBy: reseller._id, resellerId: reseller._id });
+    await User.collection.insertMany(accounts);
+    await PushSubscription.collection.insertMany(accounts.map(account => ({
+        userId: account._id, endpointHash: String(account._id),
+    })));
+    await deliverEvent({ kind: "expiry", eventKey: "admin-only-push", data: { userId: user._id, kind: "account", version: Date.now() } });
+    for (const account of accounts) {
+        assert.ok(await Notification.exists({ recipientId: account._id, lastEventId: "admin-only-push" }));
+        assert.equal(await PushDelivery.countDocuments({ userId: account._id }), account === admin ? 1 : 0);
     }
 });

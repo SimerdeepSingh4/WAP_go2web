@@ -102,8 +102,11 @@ export function formatReportReason(value, row) {
   return FAILURE_REASON_ALIASES.get(raw.toLowerCase()) || raw || NO_REPORT_REASON;
 }
 
-function reportRowStatus(row) {
-  return String(row?.values?.status || row?.status || "").trim().toLowerCase();
+export function reportRowStatus(row, value = row?.values?.status) {
+  const cellStatus = String(value ?? "").trim().toLowerCase();
+  const savedStatus = String(row?.status ?? "").trim().toLowerCase();
+  if (cellStatus && cellStatus !== "queued") return cellStatus;
+  return savedStatus || "queued";
 }
 
 function reportReasonIsNote(row) {
@@ -138,7 +141,7 @@ export function formatReportCreditStatus(value) {
 /** Format one cell in a campaign recipient report table or Excel sheet. */
 export function formatReportCellValue(column, value, row) {
   const field = column?.field || column?.id;
-  if (field === "status") return formatReportDeliveryStatus(value || row?.status);
+  if (field === "status") return formatReportDeliveryStatus(reportRowStatus(row, value));
   if (field === "category") {
     if (reportRowStatus(row) === "sent" || reportReasonIsNote(row)) return NO_REPORT_REASON;
     return formatReportReason(value, row);

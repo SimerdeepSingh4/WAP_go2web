@@ -42,6 +42,13 @@ const userSchema = new mongoose.Schema(
         },
         companyName: { type: String, trim: true, default: "", maxlength: 150 },
         rechargeWhatsAppNumber: { type: String, select: false },
+        savedRecipientCategories: {
+            type: Map,
+            of: new mongoose.Schema({
+                name: String, status: String, billing: String, reasons: mongoose.Schema.Types.Mixed,
+            }, { _id: false }),
+            select: false,
+        },
         password: {
             type: String,
             required: [true, "Password is required"],

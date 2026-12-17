@@ -10,7 +10,22 @@ import {
   normalizeReportCategoryReasons,
   reportCategoryRoles,
   reportCategoryTitles,
+  reportRowStatus,
+  formatReportCellValue,
 } from "./campaignSpreadsheet.js";
+
+test("report cells and status filters agree when a saved outcome has a missing or queued copy", () => {
+  for (const row of [
+    { status: "congestion", values: {} },
+    { values: { status: "congestion" } },
+    { status: "queued", values: { status: "congestion" } },
+    { status: "congestion", values: { status: "queued" } },
+  ]) {
+    assert.equal(reportRowStatus(row), "congestion");
+    assert.equal(formatReportCellValue({ field: "status" }, row.values.status, row), "Congestion");
+  }
+  assert.equal(reportRowStatus({ status: "queued" }), "queued");
+});
 
 const columns = (formula) => normalizeColumns([...BASE_COLUMNS, { id: "result", label: "Result", letter: "F", formula }]);
 const rows = [

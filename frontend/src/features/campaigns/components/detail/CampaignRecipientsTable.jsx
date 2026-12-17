@@ -58,7 +58,7 @@ function getStatusBadge(status) {
       return (
         <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2.5 py-0.5 text-xs font-medium text-amber-700 ring-1 ring-inset ring-amber-600/20 dark:bg-amber-950/40 dark:text-amber-300">
           <Clock className="size-3" />
-          Queued
+          {s === "congestion" ? "Congestion" : "Queued"}
         </span>
       );
   }

@@ -28,7 +28,8 @@ self.addEventListener("push", (event) => {
     if (!data?.id || !data.userId || await owner() !== data.userId) return;
     await self.registration.showNotification("New dashboard notification", {
       body: "Open your notification centre to view the update.",
-      icon: "/favicon.svg", tag: "dashboard-notification-" + data.id, renotify: false,
+      icon: "https://res.cloudinary.com/dyfjy8kmv/image/upload/v1793689940/Navy_Blue_Bird_Chat_Logo_n0udpf.webp",
+      tag: "dashboard-notification-" + data.id, renotify: false,
       data: { id: data.id, userId: data.userId, href: data.href },
     });
     const clients = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
