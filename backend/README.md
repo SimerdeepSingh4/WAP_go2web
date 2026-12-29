@@ -33,7 +33,7 @@ Make sure [Node.js](https://nodejs.org/) (version 22 or newer) is installed on y
    # In production, set this to the exact trusted reverse-proxy subnet(s).
    # TRUST_PROXY = <trusted proxy subnet>
    ```
-   `TRUST_PROXY` lets Express record the client IP forwarded by the trusted proxy. On Render, Express automatically trusts Render's single proxy hop and reads the edge-provided client IP header. For other hosts, use the actual trusted proxy network; do not enable broad proxy trust when clients can reach the backend directly. Device location is an approximate city/region/country supplied by Cloudflare or Vercel proxy headers. Local development and proxies without those headers show location as unavailable. Existing sessions gain these details after the next sign-in.
+   `TRUST_PROXY` lets Express record the client IP forwarded by the trusted proxy. On Render, Express automatically trusts Render's single proxy hop and reads the edge-provided client IP header. For other hosts, use the actual trusted proxy network; do not enable broad proxy trust when clients can reach the backend directly. Device location uses Cloudflare or Vercel location headers when available, then falls back to a non-blocking HTTPS lookup with ipwho.is for public IPs. The lookup sends the session IP to that provider and caches results in memory for seven days. Local/private IPs are not looked up. The resulting city/region/country is approximate. Existing sessions gain a location after the next sign-in.
 5. Start the server:
    ```bash
    node server.js

@@ -11,6 +11,7 @@ import { DEFAULT_PLATFORM_SETTINGS, getPlatformSettingsDoc } from "../services/p
 import { deleteUserDpImageFile } from "./user.controller.js";
 import { isAuditConfigured } from "../services/audit.service.js";
 import { upsertRecipientNotification } from "../services/notification.service.js";
+import { lookupIpLocation } from "../services/ip-geolocation.service.js";
 
 async function getDeviceSessionPolicy() {
     try {
@@ -203,6 +204,13 @@ async function createDeviceSession(user, req, res) {
         userAgent: clientUserAgent,
         expiresAt,
     });
+
+    if (!location && clientIp) {
+        void lookupIpLocation(clientIp).then((resolvedLocation) => {
+            if (resolvedLocation) return sessionModel.findByIdAndUpdate(session._id, { location: resolvedLocation });
+            return null;
+        }).catch(() => {});
+    }
 
     // 5. Set session cookie
     res.cookie("token", token, {
@@ -449,6 +457,17 @@ export async function getActiveSessions(req, res) {
                 })
                 .sort({ createdAt: -1 }),
         ]);
+
+        for (const session of sessions) {
+            if (session.location || !session.ip) continue;
+            void lookupIpLocation(session.ip).then((location) => {
+                if (!location) return null;
+                return sessionModel.updateMany(
+                    { userId: req.user._id, ip: session.ip, location: null },
+                    { $set: { location } },
+                );
+            }).catch(() => {});
+        }
 
         return res.status(200).json({
             success: true,
