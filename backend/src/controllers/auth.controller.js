@@ -33,6 +33,20 @@ function isAccountExpired(user) {
     return user.status === "expired" || Boolean(user.expiresAt && new Date(user.expiresAt) <= new Date());
 }
 
+function getSessionLocation(req) {
+    // These headers are meaningful only when the app is behind a configured,
+    // trusted proxy that strips client supplied copies and sets its own values.
+    if (!req.app.get("trust proxy")) return null;
+    const decode = (value) => {
+        if (typeof value !== "string" || !value.trim()) return null;
+        try { return decodeURIComponent(value.trim()); } catch { return value.trim(); }
+    };
+    const city = decode(req.headers["cf-ipcity"] || req.headers["x-vercel-ip-city"]);
+    const region = decode(req.headers["cf-region"] || req.headers["x-vercel-ip-country-region"]);
+    const country = decode(req.headers["cf-ipcountry"] || req.headers["x-vercel-ip-country"]);
+    return [city, region, country].filter(Boolean).join(", ") || null;
+}
+
 function serializeAuthUser(user, whiteLabel, sessionFlags = {}) {
     return {
         id: user._id,
@@ -170,11 +184,13 @@ async function createDeviceSession(user, req, res) {
 
     const clientIp = req.ip || req.headers["x-forwarded-for"] || req.socket?.remoteAddress || null;
     const clientUserAgent = req.headers["user-agent"] || "unknown";
+    const location = getSessionLocation(req);
 
     const session = await sessionModel.create({
         userId: user._id,
         tokenHash,
         ip: clientIp,
+        location,
         userAgent: clientUserAgent,
         expiresAt,
     });
@@ -433,6 +449,7 @@ export async function getActiveSessions(req, res) {
             sessions: sessions.map((s) => ({
                 id: s._id,
                 ip: s.ip,
+                location: s.location,
                 userAgent: s.userAgent,
                 createdAt: s.createdAt,
                 isCurrentDevice: s._id.toString() === req.session?._id?.toString(),

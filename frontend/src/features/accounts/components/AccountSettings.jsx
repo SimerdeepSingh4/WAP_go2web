@@ -200,7 +200,7 @@ export default function AccountSettings() {
             const { label, Icon } = deviceDetails(session.userAgent);
             return <li key={session.id || session._id} data-current={Boolean(current)}>
               <span className="account-settings-device-icon"><Icon aria-hidden="true" /></span>
-              <div className="account-settings-device-copy"><h3>{label}</h3><p>{session.ipAddress || session.ip || "IP unavailable"}</p><p>Signed in {dateTime(session.createdAt)}</p>
+              <div className="account-settings-device-copy"><h3>{label}</h3><p>IP: {session.ipAddress || session.ip || "Unavailable"}{["::1", "127.0.0.1", "::ffff:127.0.0.1"].includes(session.ipAddress || session.ip) ? " (local device)" : ""}</p><p>Location: {session.location || "Unavailable"}</p><p>Signed in {dateTime(session.createdAt)}</p>
                 {current ? <span className="account-settings-current-device"><span aria-hidden="true" />This device</span> : <Button size="sm" variant="outline" onClick={() => { revoke.reset(); setDisconnect(session.id || session._id); }}><LogOut aria-hidden="true" />Sign out device</Button>}
               </div>
             </li>;

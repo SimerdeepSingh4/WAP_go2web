@@ -18,6 +18,10 @@ const sessionSchema = new mongoose.Schema(
             type: String,
             default: null,
         },
+        location: {
+            type: String,
+            default: null,
+        },
         userAgent: {
             type: String,
             default: null,
