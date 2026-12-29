@@ -36,6 +36,7 @@ setRateLimitRedisClient(redisClient);
 
 const app = express();
 if (process.env.TRUST_PROXY) app.set("trust proxy", process.env.TRUST_PROXY.split(",").map((entry) => entry.trim()).filter(Boolean));
+else if (process.env.RENDER === "true") app.set("trust proxy", 1);
 
 // Do not serve requests or start workers until the refund index is ready.
 await connectToDB();

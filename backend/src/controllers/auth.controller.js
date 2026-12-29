@@ -47,6 +47,15 @@ function getSessionLocation(req) {
     return [city, region, country].filter(Boolean).join(", ") || null;
 }
 
+function getClientIp(req) {
+    // Render is fronted by Cloudflare and provides these edge-verified client IP headers.
+    if (process.env.RENDER === "true") {
+        const edgeIp = req.headers["true-client-ip"] || req.headers["cf-connecting-ip"];
+        if (typeof edgeIp === "string" && edgeIp.trim()) return edgeIp.trim();
+    }
+    return req.ip || req.socket?.remoteAddress || null;
+}
+
 function serializeAuthUser(user, whiteLabel, sessionFlags = {}) {
     return {
         id: user._id,
@@ -182,7 +191,7 @@ async function createDeviceSession(user, req, res) {
     const tokenHash = crypto.createHash("sha256").update(token).digest("hex");
     const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000); // 1 day
 
-    const clientIp = req.ip || req.headers["x-forwarded-for"] || req.socket?.remoteAddress || null;
+    const clientIp = getClientIp(req);
     const clientUserAgent = req.headers["user-agent"] || "unknown";
     const location = getSessionLocation(req);
 
